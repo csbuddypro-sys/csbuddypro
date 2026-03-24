@@ -1,0 +1,134 @@
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../auth';
+import {
+  LayoutDashboard,
+  Users,
+  ClipboardList,
+  Target,
+  Trophy,
+  Settings,
+  LogOut,
+  Lock,
+  ChevronRight,
+  Briefcase,
+  PieChart,
+  TrendingDown,
+  Kanban,
+  Activity
+} from 'lucide-react';
+import { cn } from '../../lib/utils';
+
+const navItems = [
+  { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
+  { icon: Briefcase, label: 'Accounts', path: '/accounts' },
+  { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
+  { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
+  { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
+  { icon: TrendingDown, label: 'Churn Records', path: '/churn' },
+  { icon: Target, label: 'Goals', path: '/goals' },
+  { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
+];
+
+const adminItems = [
+  { icon: Settings, label: 'Admin Panel', path: '/admin/dashboard' },
+  { icon: Users, label: 'User Management', path: '/admin/users' },
+  { icon: Activity, label: 'Health Config', path: '/admin/health-config' },
+  { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
+];
+
+export default function Sidebar() {
+  const { user, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  return (
+    <aside className="w-64 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0">
+      <div className="p-6 border-b border-zinc-100 flex items-center">
+        <img 
+          src="https://i.postimg.cc/PJ9NGTMR/CSBuddy-Pro-(1).png" 
+          alt="CSBuddyPro" 
+          className="h-10 w-auto object-contain" 
+        />
+      </div>
+
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+        <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 px-2">
+          Main Menu
+        </div>
+        {navItems.map((item) => (
+          <Link
+            key={item.path}
+            to={item.path}
+            className={cn(
+              "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+              location.pathname === item.path
+                ? "bg-primary/10 text-primary"
+                : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+            )}
+          >
+            <item.icon className="w-5 h-5" />
+            {item.label}
+            {location.pathname === item.path && (
+              <ChevronRight className="w-4 h-4 ml-auto" />
+            )}
+          </Link>
+        ))}
+
+        {user?.role === 'admin' && (
+          <>
+            <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mt-8 mb-2 px-2">
+              Administration
+            </div>
+            {adminItems.map((item) => (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                  location.pathname === item.path
+                    ? "bg-primary/10 text-primary"
+                    : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                )}
+              >
+                <item.icon className="w-5 h-5" />
+                {item.label}
+              </Link>
+            ))}
+          </>
+        )}
+      </nav>
+
+      <div className="p-4 border-t border-zinc-100 space-y-4">
+        <div className="flex items-center gap-3 px-2">
+          <div className="w-10 h-10 bg-zinc-100 rounded-full flex items-center justify-center font-bold text-zinc-600">
+            {user?.name?.charAt(0) || 'U'}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-zinc-900 truncate">{user?.name}</p>
+            <p className="text-xs text-zinc-500 truncate capitalize">{user?.role}</p>
+          </div>
+        </div>
+<button
+  onClick={() => navigate('/change-password')}
+  className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
+>
+  <Lock className="w-4 h-4" />
+  <span>Change Password</span>
+</button>
+
+<button
+  onClick={handleLogout}
+  className="... same classes as before ..."
+>
+  <LogOut className="w-4 h-4" />
+  <span>Logout</span>
+</button>
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,224 @@
+import { pgTable, text, timestamp, integer, boolean, decimal, pgEnum, uuid } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+
+export const userRoleEnum = pgEnum("user_role", ["admin", "csm"]);
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  role: userRoleEnum("role").default("csm").notNull(),
+  points: integer("points").default(0).notNull(),
+  streak: integer("streak").default(0).notNull(),
+  avatar: text("avatar"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const accounts = pgTable("accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  status: text("status").notNull(), // Live, Onboarding started, Onboarding completed, Self onboarding, Churned, Paused
+  tier: text("tier").notNull(), // Platinum, Gold, Silver, Bronze
+  health: integer("health").default(100).notNull(), // 0-100
+  arr: decimal("arr", { precision: 12, scale: 2 }).notNull(),
+  mrr: decimal("mrr", { precision: 12, scale: 2 }).notNull(),
+  location: text("location"),
+  employees: integer("employees"),
+  billingCycle: text("billing_cycle"), // Monthly, Quarterly, Half Yearly, Yearly
+  contractSignedDate: timestamp("contract_signed_date"),
+  paymentReceivedDate: timestamp("payment_received_date"),
+  subscriptionStartedOn: timestamp("subscription_started_on"),
+  anticipatedGoLiveDate: timestamp("anticipated_go_live_date"),
+  renewalDate: timestamp("renewal_date").notNull(),
+  agreementDocUrl: text("agreement_doc_url"),
+  phSalesContact: text("ph_sales_contact"),
+  modulesPurchased: text("modules_purchased"), // Comma separated or JSON
+  modulesNotAdopted: text("modules_not_adopted"),
+  modulesNotAdoptedReason: text("modules_not_adopted_reason"),
+  notes: text("notes"),
+  customData: text("custom_data").default("{}").notNull(), // JSON string for custom fields
+  csmId: uuid("csm_id").references(() => users.id), // Legacy field, keeping for compatibility if needed
+  churnRisk: boolean("churn_risk").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const accountAssignments = pgTable("account_assignments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  csmId: uuid("csm_id").references(() => users.id).notNull(),
+  roleType: text("role_type").notNull(), // primary, secondary, payroll
+  phone: text("phone"),
+  assignedBy: uuid("assigned_by").references(() => users.id).notNull(),
+  assignedAt: timestamp("assigned_at").defaultNow().notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+});
+
+export const assignmentLogs = pgTable("assignment_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  roleType: text("role_type").notNull(),
+  previousCsmId: uuid("previous_csm_id").references(() => users.id),
+  newCsmId: uuid("new_csm_id").references(() => users.id),
+  changedBy: uuid("changed_by").references(() => users.id).notNull(),
+  changedAt: timestamp("changed_at").defaultNow().notNull(),
+});
+
+export const accountContacts = pgTable("account_contacts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  contactType: text("contact_type").notNull(), // primary, secondary, hr_management, finance
+  name: text("name").notNull(),
+  designation: text("designation"),
+  email: text("email"),
+  phone: text("phone"),
+  updatedBy: uuid("updated_by").references(() => users.id).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const fieldConfig = pgTable("field_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  fieldKey: text("field_key").notNull().unique(),
+  fieldLabel: text("field_label").notNull(),
+  fieldType: text("field_type").notNull(), // text, number, date, dropdown, boolean, url
+  showInTable: boolean("show_in_table").default(true).notNull(),
+  showInDetail: boolean("show_in_detail").default(true).notNull(),
+  isRequired: boolean("is_required").default(false).notNull(),
+  isCustom: boolean("is_custom").default(false).notNull(),
+  dropdownOptions: text("dropdown_options"), // JSON string array
+  section: text("section").notNull(), // core, contacts, financials, notes
+  sortOrder: integer("sort_order").default(0).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const onboarding = pgTable("onboarding", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  stage: text("stage").notNull(), // Contract Signed, Kickoff Done, etc.
+  kickoffDate: timestamp("kickoff_date"),
+  goLiveDate: timestamp("go_live_date"),
+  targetGoLive: timestamp("target_go_live"),
+  notes: text("notes"),
+  completedAt: timestamp("completed_at"),
+});
+export const interactions = pgTable('interactions', {
+  id:             uuid('id').primaryKey().defaultRandom(),
+  accountId:      uuid('account_id').notNull(),
+  userId:         uuid('user_id').notNull(),
+  type:           text('type').notNull(),
+  date:           timestamp('date').notNull(),
+  summary:        text('summary').notNull(),
+  nextAction:     text('next_action'),
+  nextActionDate: timestamp('next_action_date'),
+  createdAt:      timestamp('created_at').defaultNow(),
+});
+
+export const qbr = pgTable("qbr", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  csmId: uuid("csm_id").references(() => users.id).notNull(),
+  scheduledDate: timestamp("scheduled_date").notNull(),
+  completedDate: timestamp("completed_date"),
+  status: text("status").notNull(), // Scheduled, Completed, Missed
+  outcome: text("outcome"),
+  risks: text("risks"),
+  nextSteps: text("next_steps"),
+  healthBefore: integer("health_before"),
+  healthAfter: integer("health_after"),
+});
+
+export const churnRecords = pgTable("churn_records", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  csmId: uuid("csm_id").references(() => users.id).notNull(),
+  churnDate: timestamp("churn_date").defaultNow().notNull(),
+  reason: text("reason").notNull(),
+  arrLost: decimal("arr_lost", { precision: 12, scale: 2 }).notNull(),
+  mrrLost: decimal("mrr_lost", { precision: 12, scale: 2 }).notNull(),
+  quarter: text("quarter").notNull(),
+  notes: text("notes"),
+});
+
+export const badges = pgTable("badges", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  type: text("type").notNull(),
+  label: text("label").notNull(),
+  awardedAt: timestamp("awarded_at").defaultNow().notNull(),
+});
+
+export const goals = pgTable("goals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  description: text("description"),
+  targetValue: decimal("target_value", { precision: 12, scale: 2 }).notNull(),
+  currentValue: decimal("current_value", { precision: 12, scale: 2 }).default("0").notNull(),
+  unit: text("unit").notNull(), // %, $, count
+  dueDate: timestamp("due_date").notNull(),
+  ownerId: uuid("owner_id").references(() => users.id), // Null means team goal
+  isTeamGoal: boolean("is_team_goal").default(false).notNull(),
+});
+
+export const healthConfig = pgTable("health_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  factorKey: text("factor_key").notNull(),
+  factorLabel: text("factor_label").notNull(),
+  weight: integer("weight").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Relations
+export const usersRelations = relations(users, ({ many }) => ({
+  accounts: many(accounts),
+  qbrs: many(qbr),
+  badges: many(badges),
+  goals: many(goals),
+  assignments: many(accountAssignments),
+  assignmentLogs: many(assignmentLogs),
+  contactsUpdated: many(accountContacts),
+}));
+
+export const accountsRelations = relations(accounts, ({ one, many }) => ({
+  csm: one(users, {
+    fields: [accounts.csmId],
+    references: [users.id],
+  }),
+  onboarding: one(onboarding, {
+    fields: [accounts.id],
+    references: [onboarding.accountId],
+  }),
+  qbrs: many(qbr),
+  churnRecords: many(churnRecords),
+  assignments: many(accountAssignments),
+  contacts: many(accountContacts),
+}));
+
+export const accountAssignmentsRelations = relations(accountAssignments, ({ one }) => ({
+  account: one(accounts, {
+    fields: [accountAssignments.accountId],
+    references: [accounts.id],
+  }),
+  csm: one(users, {
+    fields: [accountAssignments.csmId],
+    references: [users.id],
+  }),
+  assigner: one(users, {
+    fields: [accountAssignments.assignedBy],
+    references: [users.id],
+  }),
+}));
+
+export const accountContactsRelations = relations(accountContacts, ({ one }) => ({
+  account: one(accounts, {
+    fields: [accountContacts.accountId],
+    references: [accounts.id],
+  }),
+  updater: one(users, {
+    fields: [accountContacts.updatedBy],
+    references: [users.id],
+  }),
+}));

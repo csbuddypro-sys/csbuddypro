@@ -1,0 +1,464 @@
+import { useState, useEffect } from 'react';
+import type { FormEvent, ChangeEvent } from 'react';
+import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2 } from 'lucide-react';
+import Papa from 'papaparse';
+import AccountTable from '../components/accounts/AccountTable';
+import { exportToCSV } from '../lib/csv';
+import { useAuth } from '../auth';
+
+export default function Accounts() {
+  const { user } = useAuth();
+  const [accountsData, setAccountsData] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showAddAccount, setShowAddAccount] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResults, setImportResults] = useState<any>(null);
+  const [importing, setImporting] = useState(false);
+  const [csms, setCsms] = useState<any[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [formData, setFormData] = useState({
+    name: '',
+    tier: 'Gold',
+    status: 'Kickoff Pending',
+    arr: 0,
+    mrr: 0,
+    employees: 0,
+    location: '',
+    renewalDate: new Date().toISOString().split('T')[0],
+    csmId: '',
+  });
+
+  const fetchAccounts = () => {
+    setLoading(true);
+    fetch('/api/accounts')
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) setAccountsData(data);
+        setLoading(false);
+      })
+      .catch(err => {
+        console.error('Error fetching accounts:', err);
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    fetchAccounts();
+    if (user?.role === 'admin') {
+      fetch('/api/admin/users')
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data)) setCsms(data.filter((u: any) => u.role === 'csm'));
+        })
+        .catch(err => console.error('Error fetching CSMs:', err));
+    }
+  }, [user, refreshKey]);
+
+  const handleExport = () => {
+    const formattedData = accountsData.map(acc => ({
+      'Name': acc.name,
+      'Tier': acc.tier,
+      'Status': acc.status,
+      'ARR': acc.arr,
+      'MRR': acc.mrr,
+      'Health': acc.health,
+      'CSM Owner': acc.csmName || 'Unassigned',
+      'Renewal Date': new Date(acc.renewalDate).toLocaleDateString(),
+      'Modules': acc.modules,
+      'Churn Risk': acc.churnRisk ? 'Yes' : 'No',
+    }));
+    exportToCSV(formattedData, 'accounts');
+  };
+
+  const handleDownloadSample = () => {
+    window.open('/api/accounts/sample-csv', '_blank');
+  };
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setImportFile(e.target.files[0]);
+      setImportResults(null);
+    }
+  };
+
+  const handleBulkUpload = async () => {
+    if (!importFile) return;
+    setImporting(true);
+    Papa.parse(importFile, {
+      header: true,
+      skipEmptyLines: true,
+      complete: async (results) => {
+        try {
+          const res = await fetch('/api/accounts/bulk-upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: results.data }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            setImportResults(data);
+            setRefreshKey(prev => prev + 1);
+          } else {
+            alert('Failed to upload data');
+          }
+        } catch (err) {
+          console.error('Bulk upload error:', err);
+          alert('An error occurred during upload');
+        } finally {
+          setImporting(false);
+        }
+      },
+    });
+  };
+
+  // Download failed rows as CSV
+  const downloadErrorFile = (failedRows: any[]) => {
+    if (!failedRows?.length) return;
+    const baseHeaders = Object.keys(failedRows[0]).filter(k => k !== '__error');
+    const headers = [...baseHeaders, '__error (reason — fix and remove this column before re-uploading)'];
+    const csvLines = [
+      headers.join(','),
+      ...failedRows.map(row => {
+        const values = baseHeaders.map(h => {
+          const val = row[h] ?? '';
+          return String(val).includes(',') || String(val).includes('\n')
+            ? `"${String(val).replace(/"/g, '""')}"`
+            : String(val);
+        });
+        const errorVal = `"${(row.__error || '').replace(/"/g, '""')}"`;
+        return [...values, errorVal].join(',');
+      }),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `failed-rows-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      if (res.ok) {
+        setShowAddAccount(false);
+        setFormData({
+          name: '',
+          tier: 'Gold',
+          status: 'Live',
+          arr: 0,
+          mrr: 0,
+          employees: 0,
+          location: '',
+          renewalDate: new Date().toISOString().split('T')[0],
+          csmId: '',
+        });
+        setRefreshKey(prev => prev + 1);
+      } else {
+        const err = await res.json();
+        alert(err.error || 'Failed to create account');
+      }
+    } catch (err) {
+      console.error('Error creating account:', err);
+      alert('An error occurred');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-8 pb-12">
+      {/* ── Header ── */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-zinc-900">Customer Accounts</h1>
+          <p className="text-zinc-500 mt-1">Manage and monitor all active customer relationships</p>
+        </div>
+        <div className="flex gap-3">
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
+          {user?.role === 'admin' && (
+            <>
+              <button
+                onClick={() => setShowBulkImport(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                Bulk Import
+              </button>
+              <button
+                onClick={() => setShowAddAccount(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Add Account
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ── Bulk Import Modal ── */}
+      {showBulkImport && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl">
+            <div className="px-8 py-6 border-b border-zinc-100 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-zinc-900">Bulk Import Accounts</h2>
+              <button
+                onClick={() => { setShowBulkImport(false); setImportResults(null); setImportFile(null); }}
+                className="p-2 hover:bg-zinc-100 rounded-full transition-colors"
+              >
+                <X className="w-5 h-5 text-zinc-400" />
+              </button>
+            </div>
+            <div className="p-8 space-y-6">
+              {!importResults ? (
+                <>
+                  <div className="bg-zinc-50 border-2 border-dashed border-zinc-200 rounded-2xl p-8 text-center space-y-4">
+                    <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-zinc-100 flex items-center justify-center mx-auto">
+                      <FileText className="w-6 h-6 text-zinc-400" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-zinc-900">Upload CSV File</p>
+                      <p className="text-xs text-zinc-500 mt-1">Drag and drop or click to select</p>
+                    </div>
+                    <input
+                      type="file"
+                      accept=".csv"
+                      onChange={handleFileChange}
+                      className="hidden"
+                      id="csv-upload"
+                    />
+                    <label
+                      htmlFor="csv-upload"
+                      className="inline-block px-4 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-bold cursor-pointer hover:bg-zinc-50 transition-colors"
+                    >
+                      {importFile ? importFile.name : 'Select File'}
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between p-4 bg-primary/5 rounded-xl border border-primary/10">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm">
+                        <Download className="w-4 h-4 text-primary" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-primary">Need a template?</p>
+                        <p className="text-[10px] text-primary/70">Download our sample CSV to get started</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={handleDownloadSample}
+                      className="px-3 py-1.5 bg-primary text-white rounded-lg text-[10px] font-bold hover:bg-primary/90 transition-colors"
+                    >
+                      Download Sample
+                    </button>
+                  </div>
+
+                  <div className="pt-4 flex gap-3">
+                    <button
+                      onClick={() => setShowBulkImport(false)}
+                      className="flex-1 px-4 py-3 bg-zinc-100 text-zinc-900 rounded-xl text-sm font-bold hover:bg-zinc-200 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleBulkUpload}
+                      disabled={!importFile || importing}
+                      className="flex-1 px-4 py-3 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors disabled:opacity-50"
+                    >
+                      {importing ? 'Importing...' : 'Start Import'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex items-center gap-4 p-4 bg-zinc-50 rounded-2xl border border-zinc-100">
+                    <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center">
+                      <CheckCircle2 className="w-6 h-6 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-zinc-900">Import Complete</p>
+                      <p className="text-xs text-zinc-500">
+                        {importResults.created} created, {importResults.updated} updated
+                        {importResults.failedRows?.length > 0 && `, ${importResults.failedRows.length} failed`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {importResults.errors?.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-zinc-500 uppercase tracking-wider flex items-center gap-2">
+                        <AlertCircle className="w-3 h-3 text-amber-500" />
+                        Issues Encountered ({importResults.errors.length})
+                      </p>
+                      <div className="max-h-40 overflow-y-auto bg-amber-50 border border-amber-100 rounded-xl p-4 space-y-1">
+                        {importResults.errors.map((err: string, i: number) => (
+                          <p key={i} className="text-[10px] text-amber-800">• {err}</p>
+                        ))}
+                      </div>
+                      {/* ── Download failed rows ── */}
+                      {importResults.failedRows?.length > 0 && (
+                        <button
+                          onClick={() => downloadErrorFile(importResults.failedRows)}
+                          className="w-full py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Failed Rows — Fix & Re-upload
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => { setShowBulkImport(false); setImportResults(null); setImportFile(null); }}
+                    className="w-full px-4 py-3 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors"
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Add Account Modal ── */}
+      {showAddAccount && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+            <div className="px-8 py-6 border-b border-zinc-100 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-zinc-900">Add New Account</h2>
+              <button
+                onClick={() => setShowAddAccount(false)}
+                className="p-2 hover:bg-zinc-100 rounded-full transition-colors"
+              >
+                <X className="w-5 h-5 text-zinc-400" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="p-8 grid grid-cols-2 gap-6">
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Name *</label>
+                <input
+                  required
+                  type="text"
+                  value={formData.name}
+                  onChange={e => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                  placeholder="Acme Corp"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Tier</label>
+                <select
+                  value={formData.tier}
+                  onChange={e => setFormData({ ...formData, tier: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                >
+                  <option value="Bronze">Bronze</option>
+                  <option value="Silver">Silver</option>
+                  <option value="Gold">Gold</option>
+                  <option value="Platinum">Platinum</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Status</label>
+                <select
+                  value={formData.status}
+                  onChange={e => setFormData({ ...formData, status: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                >
+                  <option>Kickoff Pending</option>
+                  <option>Onboarding in Progress</option>
+                  <option>Kickoff Done</option>
+                  <option>Go-Live Pending</option>
+                  <option>Live</option>
+                  <option>Account Transition in Progress</option>
+                  <option>Upsell / Cross-sell Opportunity</option>
+                  <option>At Risk</option>
+                  <option>Churned</option>
+                  <option>Paused</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">ARR *</label>
+                <input
+                  required
+                  type="number"
+                  value={formData.arr}
+                  onChange={e => setFormData({ ...formData, arr: Number(e.target.value) })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">MRR *</label>
+                <input
+                  required
+                  type="number"
+                  value={formData.mrr}
+                  onChange={e => setFormData({ ...formData, mrr: Number(e.target.value) })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Renewal Date *</label>
+                <input
+                  required
+                  type="date"
+                  value={formData.renewalDate}
+                  onChange={e => setFormData({ ...formData, renewalDate: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">CSM Owner</label>
+                <select
+                  value={formData.csmId}
+                  onChange={e => setFormData({ ...formData, csmId: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
+                >
+                  <option value="">Unassigned</option>
+                  {csms.map(csm => (
+                    <option key={csm.id} value={csm.id}>{csm.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="pt-4 flex gap-3 col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddAccount(false)}
+                  className="flex-1 px-4 py-3 bg-zinc-100 text-zinc-900 rounded-xl text-sm font-bold hover:bg-zinc-200 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 px-4 py-3 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors disabled:opacity-50"
+                >
+                  {submitting ? 'Creating...' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <AccountTable accounts={accountsData} loading={loading} />
+    </div>
+  );
+}

@@ -1,0 +1,68 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { AuthProvider } from './auth';
+import Login from './pages/Login';
+import Signup from './pages/Signup';
+import Dashboard from './pages/Dashboard';
+import Accounts from './pages/Accounts';
+import AccountDetail from './pages/AccountDetail';
+import Onboarding from './pages/Onboarding';
+import QBR from './pages/QBR';
+import ChurnRecords from './pages/ChurnRecords';
+import Leaderboard from './pages/Leaderboard';
+import Goals from './pages/Goals';
+import AdminDashboard from './pages/AdminDashboard';
+import AdminUsers from './pages/AdminUsers';
+import AdminHealthConfig from './pages/AdminHealthConfig';
+import AdminFieldConfig from './pages/AdminFieldConfig';
+import DashboardLayout from './components/layout/DashboardLayout';
+import ChangePassword from './pages/ChangePassword';
+
+export default function App() {
+  const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/check-empty')
+      .then(res => res.json())
+      .then(data => setIsEmpty(data.isEmpty));
+  }, []);
+
+  if (isEmpty === null) return null;
+
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {isEmpty ? (
+            <Route path="*" element={<Navigate to="/signup" replace />} />
+          ) : (
+            <>
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+
+              <Route element={<DashboardLayout />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/accounts" element={<Accounts />} />
+                <Route path="/accounts/:id" element={<AccountDetail />} />
+                <Route path="/onboarding" element={<Onboarding />} />
+                <Route path="/qbr" element={<QBR />} />
+                <Route path="/churn" element={<ChurnRecords />} />
+                <Route path="/goals" element={<Goals />} />
+                <Route path="/leaderboard" element={<Leaderboard />} />
+                <Route path="/change-password" element={<ChangePassword />} />
+
+                {/* Admin Routes */}
+                <Route path="/admin/dashboard" element={<AdminDashboard />} />
+                <Route path="/admin/users" element={<AdminUsers />} />
+                <Route path="/admin/health-config" element={<AdminHealthConfig />} />
+                <Route path="/admin/field-config" element={<AdminFieldConfig />} />
+              </Route>
+
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </>
+          )}
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
