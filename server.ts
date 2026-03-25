@@ -6,7 +6,7 @@ import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
-  customerFeedback, salesHandoffs } from './src/db/schema';
+  customerFeedback, salesHandoffs, publicFormLinks } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -1212,6 +1212,107 @@ async function startServer() {
       res.json(fields);
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch form config" });
+    }
+  });
+
+  app.post("/api/forms/share", authenticate, async (req, res) => {
+    try {
+      const { formType, expiresInDays } = req.body;
+      if (!['sales-handoff', 'customer-feedback'].includes(formType)) {
+        return res.status(400).json({ error: "Invalid form type" });
+      }
+      const token = crypto.randomUUID();
+      const expiresAt = expiresInDays ? new Date(Date.now() + Number(expiresInDays) * 24 * 60 * 60 * 1000) : null;
+      const [row] = await db.insert(publicFormLinks).values({
+        id: crypto.randomUUID(),
+        token,
+        formType,
+        isActive: true,
+        expiresAt,
+        createdBy: (req as any).user.id,
+        createdAt: new Date(),
+      }).returning();
+      res.json({
+        token: row.token,
+        formType: row.formType,
+        url: `/public/forms/${row.token}`,
+        expiresAt: row.expiresAt,
+      });
+    } catch (err) {
+      console.error("Error creating share link:", err);
+      res.status(500).json({ error: "Failed to create share link" });
+    }
+  });
+
+  app.get("/api/public/forms/:token/config", async (req, res) => {
+    try {
+      const [link] = await db.select().from(publicFormLinks).where(eq(publicFormLinks.token, req.params.token));
+      if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
+      if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
+      const section = link.formType === 'sales-handoff' ? 'form_sales_handoff' : 'form_customer_feedback';
+      const fields = await db.select().from(fieldConfig)
+        .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
+        .orderBy(fieldConfig.sortOrder);
+      res.json({ formType: link.formType, fields });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to load public form" });
+    }
+  });
+
+  app.post("/api/public/forms/:token/submit", async (req, res) => {
+    try {
+      const [link] = await db.select().from(publicFormLinks).where(eq(publicFormLinks.token, req.params.token));
+      if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
+      if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
+
+      if (link.formType === 'customer-feedback') {
+        const { accountId, csat, nps, feedback, customData } = req.body;
+        await db.insert(customerFeedback).values({
+          id: crypto.randomUUID(),
+          accountId,
+          csat: csat ? Number(csat) : null,
+          nps: nps ? Number(nps) : null,
+          feedback: feedback || null,
+          customData: JSON.stringify(customData || {}),
+          submittedBy: null,
+          createdAt: new Date(),
+        });
+      } else {
+        const { accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData } = req.body;
+        let accountId = req.body.accountId;
+        if (!accountId) {
+          const [newAccount] = await db.insert(accounts).values({
+            id: crypto.randomUUID(),
+            name: accountName,
+            status: 'Kickoff Pending',
+            tier: tier || 'Gold',
+            arr: String(arr || 0),
+            mrr: String(mrr || 0),
+            renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+            csmId: csmId || null,
+            customData: JSON.stringify(customData || {}),
+            createdAt: new Date(),
+          }).returning();
+          accountId = newAccount.id;
+        }
+        await db.insert(salesHandoffs).values({
+          id: crypto.randomUUID(),
+          accountId,
+          accountName,
+          handoffOwnerId: csmId || null,
+          dealType: dealType || 'new',
+          contractValue: String(arr || 0),
+          notes: notes || null,
+          customData: JSON.stringify(customData || {}),
+          createdBy: null,
+          createdAt: new Date(),
+        });
+      }
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error submitting public form:", err);
+      res.status(500).json({ error: "Failed to submit form" });
     }
   });
 

@@ -4,6 +4,7 @@ export default function CustomerFeedbackForm() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [fields, setFields] = useState<any[]>([]);
   const [form, setForm] = useState<any>({ accountId: '', csat: 5, nps: 8, feedback: '', customData: {} });
+  const [shareLink, setShareLink] = useState('');
 
   useEffect(() => {
     fetch('/api/accounts').then(r => r.json()).then(d => Array.isArray(d) && setAccounts(d));
@@ -18,6 +19,16 @@ export default function CustomerFeedbackForm() {
     });
     alert('Feedback submitted');
     setForm({ accountId: '', csat: 5, nps: 8, feedback: '', customData: {} });
+  };
+
+  const generateShareLink = async () => {
+    const res = await fetch('/api/forms/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formType: 'customer-feedback', expiresInDays: 30 }),
+    });
+    const data = await res.json();
+    if (data?.url) setShareLink(`${window.location.origin}${data.url}`);
   };
 
   return (
@@ -42,7 +53,11 @@ export default function CustomerFeedbackForm() {
             })}
           />
         ))}
-        <button onClick={submit} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Feedback</button>
+        <div className="flex gap-3">
+          <button onClick={submit} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Feedback</button>
+          <button onClick={generateShareLink} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg">Generate Share Link</button>
+        </div>
+        {shareLink && <input readOnly value={shareLink} className="w-full px-4 py-2 border border-zinc-200 rounded-lg text-sm" />}
       </div>
     </div>
   );

@@ -14,6 +14,7 @@ export default function SalesHandoffForm() {
     dealType: 'new',
     customData: {},
   });
+  const [shareLink, setShareLink] = useState('');
 
   useEffect(() => {
     fetch('/api/csm-users').then(r => r.json()).then(d => Array.isArray(d) && setCsms(d));
@@ -27,6 +28,16 @@ export default function SalesHandoffForm() {
       body: JSON.stringify(form),
     });
     alert('Sales handoff submitted');
+  };
+
+  const generateShareLink = async () => {
+    const res = await fetch('/api/forms/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formType: 'sales-handoff', expiresInDays: 30 }),
+    });
+    const data = await res.json();
+    if (data?.url) setShareLink(`${window.location.origin}${data.url}`);
   };
 
   return (
@@ -60,7 +71,11 @@ export default function SalesHandoffForm() {
             })}
           />
         ))}
-        <button onClick={submit} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Handoff</button>
+        <div className="flex gap-3">
+          <button onClick={submit} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Handoff</button>
+          <button onClick={generateShareLink} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg">Generate Share Link</button>
+        </div>
+        {shareLink && <input readOnly value={shareLink} className="w-full px-4 py-2 border border-zinc-200 rounded-lg text-sm" />}
       </div>
     </div>
   );

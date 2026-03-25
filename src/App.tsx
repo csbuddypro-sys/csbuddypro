@@ -22,6 +22,7 @@ import Pipeline from './pages/Pipeline';
 import Contacts from './pages/Contacts';
 import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
 import SalesHandoffForm from './pages/SalesHandoffForm';
+import PublicForm from './pages/PublicForm';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -38,6 +39,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/public/forms/:token" element={<PublicForm />} />
           {isEmpty ? (
             <Route path="*" element={<Navigate to="/signup" replace />} />
           ) : (

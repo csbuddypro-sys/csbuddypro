@@ -194,6 +194,16 @@ export const salesHandoffs = pgTable("sales_handoffs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const publicFormLinks = pgTable("public_form_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  token: text("token").notNull().unique(),
+  formType: text("form_type").notNull(), // sales-handoff, customer-feedback
+  isActive: boolean("is_active").default(true).notNull(),
+  expiresAt: timestamp("expires_at"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const churnRecords = pgTable("churn_records", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
