@@ -17,7 +17,9 @@ import {
   Kanban,
   Activity,
   CheckSquare,
-  Contact
+  Contact,
+  FilePlus2,
+  MessageSquarePlus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -26,6 +28,8 @@ const navItems = [
   { icon: Briefcase, label: 'Accounts', path: '/accounts' },
   { icon: Contact, label: 'Contacts', path: '/contacts' },
   { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
+  { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
+  { icon: MessageSquarePlus, label: 'Customer Feedback Form', path: '/forms/customer-feedback' },
   { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
   { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
   { icon: TrendingDown, label: 'Churn Records', path: '/churn' },

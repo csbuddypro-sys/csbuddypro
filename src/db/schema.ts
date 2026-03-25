@@ -170,6 +170,30 @@ export const notifications = pgTable("notifications", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const customerFeedback = pgTable("customer_feedback", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  csat: integer("csat"), // 1-5
+  nps: integer("nps"), // -100 to 100 (0-10 input)
+  feedback: text("feedback"),
+  submittedBy: uuid("submitted_by").references(() => users.id),
+  customData: text("custom_data").default("{}").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const salesHandoffs = pgTable("sales_handoffs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  accountName: text("account_name").notNull(),
+  handoffOwnerId: uuid("handoff_owner_id").references(() => users.id),
+  dealType: text("deal_type").default("new").notNull(), // new, upsell, cross_sell
+  contractValue: decimal("contract_value", { precision: 12, scale: 2 }).default("0").notNull(),
+  notes: text("notes"),
+  customData: text("custom_data").default("{}").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const churnRecords = pgTable("churn_records", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),

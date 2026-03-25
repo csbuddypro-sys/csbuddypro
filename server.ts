@@ -5,7 +5,8 @@ import cookieParser from "cookie-parser";
 import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
-  churnRecords, goals, interactions, accountHealthHistory, tasks, notifications } from './src/db/schema';
+  churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
+  customerFeedback, salesHandoffs } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -1202,6 +1203,141 @@ async function startServer() {
     }
   });
 
+  app.get("/api/forms/config/:formType", authenticate, async (req, res) => {
+    try {
+      const section = req.params.formType === 'sales-handoff' ? 'form_sales_handoff' : 'form_customer_feedback';
+      const fields = await db.select().from(fieldConfig)
+        .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
+        .orderBy(fieldConfig.sortOrder);
+      res.json(fields);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch form config" });
+    }
+  });
+
+  app.post("/api/forms/customer-feedback", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, csat, nps, feedback, customData } = req.body;
+      const [row] = await db.insert(customerFeedback).values({
+        id: crypto.randomUUID(),
+        accountId,
+        csat: csat ? Number(csat) : null,
+        nps: nps ? Number(nps) : null,
+        feedback: feedback || null,
+        customData: JSON.stringify(customData || {}),
+        submittedBy: user.id,
+        createdAt: new Date(),
+      }).returning();
+
+      if (Number(nps) >= 9) {
+        await db.update(accounts).set({ health: 95 }).where(eq(accounts.id, accountId));
+        await logHealthPoint({
+          accountId,
+          health: 95,
+          source: 'manual_update',
+          changedBy: user.id,
+          note: 'Promoter feedback received (NPS 9-10)',
+        });
+      }
+      res.json(row);
+    } catch (err) {
+      console.error("Error saving customer feedback:", err);
+      res.status(500).json({ error: "Failed to save customer feedback" });
+    }
+  });
+
+  app.post("/api/forms/sales-handoff", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const {
+        accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData,
+      } = req.body;
+
+      let accountId = req.body.accountId;
+      if (!accountId) {
+        const [newAccount] = await db.insert(accounts).values({
+          id: crypto.randomUUID(),
+          name: accountName,
+          status: 'Kickoff Pending',
+          tier: tier || 'Gold',
+          arr: String(arr || 0),
+          mrr: String(mrr || 0),
+          renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          csmId: csmId || null,
+          customData: JSON.stringify(customData || {}),
+          createdAt: new Date(),
+        }).returning();
+        accountId = newAccount.id;
+        await logHealthPoint({ accountId, health: Number(newAccount.health ?? 100), source: 'account_create', changedBy: user.id });
+      }
+
+      await db.insert(salesHandoffs).values({
+        id: crypto.randomUUID(),
+        accountId,
+        accountName,
+        handoffOwnerId: csmId || null,
+        dealType: dealType || 'new',
+        contractValue: String(arr || 0),
+        notes: notes || null,
+        customData: JSON.stringify(customData || {}),
+        createdBy: user.id,
+        createdAt: new Date(),
+      });
+
+      const existingOnboarding = await db.select().from(onboarding).where(eq(onboarding.accountId, accountId)).limit(1);
+      if (existingOnboarding.length === 0) {
+        await db.insert(onboarding).values({
+          id: crypto.randomUUID(),
+          accountId,
+          stage: 'Contract Signed',
+          notes: `Auto-created from Sales Handoff. ${notes || ''}`.trim(),
+        });
+      }
+
+      res.json({ success: true, accountId });
+    } catch (err) {
+      console.error("Error in sales handoff:", err);
+      res.status(500).json({ error: "Failed to submit sales handoff" });
+    }
+  });
+
+  app.post("/api/accounts/:id/lifecycle-event", authenticate, async (req, res) => {
+    try {
+      const { eventType, arrImpact, notes } = req.body; // upsell, cross_sell, churn, onboarding_complete
+      const accountId = req.params.id;
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+      if (!account) return res.status(404).json({ error: "Account not found" });
+
+      if (eventType === 'upsell' || eventType === 'cross_sell') {
+        const newArr = Number(account.arr || 0) + Number(arrImpact || 0);
+        await db.update(accounts).set({ arr: String(newArr), mrr: String(newArr / 12) }).where(eq(accounts.id, accountId));
+      }
+      if (eventType === 'onboarding_complete') {
+        await db.update(accounts).set({ status: 'Live' }).where(eq(accounts.id, accountId));
+      }
+      if (eventType === 'churn') {
+        await db.update(accounts).set({ status: 'Churned', churnRisk: true }).where(eq(accounts.id, accountId));
+        await db.insert(churnRecords).values({
+          id: crypto.randomUUID(),
+          accountId,
+          csmId: (req as any).user.id,
+          churnDate: new Date(),
+          reason: notes || 'Lifecycle churn event',
+          arrLost: String(Number(account.arr || 0)),
+          mrrLost: String(Number(account.mrr || 0)),
+          quarter: `Q${Math.floor((new Date().getMonth() + 3) / 3)}-${new Date().getFullYear()}`,
+          notes: notes || null,
+        });
+      }
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error handling lifecycle event:", err);
+      res.status(500).json({ error: "Failed to process lifecycle event" });
+    }
+  });
+
   app.get("/api/accounts/:id/onboarding", authenticate, async (req, res) => {
     try {
       const record = await db.select().from(onboarding).where(eq(onboarding.accountId, req.params.id));
@@ -1412,7 +1548,8 @@ async function startServer() {
       }));
 
       const healthData = [
-        { name: 'Green', value: allAccounts.filter(a => (a.health || 0) >= 70).length, color: '#10b981' },
+        { name: 'Advocacy', value: allAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
+        { name: 'Green', value: allAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
         { name: 'Amber', value: allAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
         { name: 'Red',   value: allAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
       ];
@@ -1523,7 +1660,8 @@ async function startServer() {
         ? Math.round(myAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / myAccounts.length)
         : 0;
       const healthData = [
-        { name: 'Green', value: myAccounts.filter(a => (a.health || 0) >= 70).length, color: '#10b981' },
+        { name: 'Advocacy', value: myAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
+        { name: 'Green', value: myAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
         { name: 'Amber', value: myAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
         { name: 'Red',   value: myAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
       ];

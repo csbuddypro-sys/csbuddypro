@@ -20,6 +20,8 @@ import ChangePassword from './pages/ChangePassword';
 import Tasks from './pages/Tasks';
 import Pipeline from './pages/Pipeline';
 import Contacts from './pages/Contacts';
+import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
+import SalesHandoffForm from './pages/SalesHandoffForm';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -48,6 +50,8 @@ export default function App() {
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/contacts" element={<Contacts />} />
+                <Route path="/forms/customer-feedback" element={<CustomerFeedbackForm />} />
+                <Route path="/forms/sales-handoff" element={<SalesHandoffForm />} />
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/qbr" element={<QBR />} />
                 <Route path="/pipeline" element={<Pipeline />} />

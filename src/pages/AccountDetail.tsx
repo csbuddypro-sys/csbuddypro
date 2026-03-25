@@ -80,7 +80,7 @@ export default function AccountDetail() {
   }, [account]);
 
   const customFieldDefs = useMemo(
-    () => fieldConfig.filter(f => f.isCustom && f.showInDetail && f.isActive && (f.section || 'accounts') !== 'contacts'),
+    () => fieldConfig.filter(f => f.isCustom && f.showInDetail && f.isActive && (f.section || 'accounts') === 'accounts'),
     [fieldConfig]
   );
 
@@ -345,7 +345,7 @@ export default function AccountDetail() {
     }));
   }, [healthTimeline]);
 
-  const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail && (f.section || 'accounts') !== 'contacts');
+  const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail && (f.section || 'accounts') === 'accounts');
 
   return (
     <div className="space-y-8 pb-12 relative">
