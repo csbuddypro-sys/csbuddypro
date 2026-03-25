@@ -17,6 +17,9 @@ import AdminHealthConfig from './pages/AdminHealthConfig';
 import AdminFieldConfig from './pages/AdminFieldConfig';
 import DashboardLayout from './components/layout/DashboardLayout';
 import ChangePassword from './pages/ChangePassword';
+import Tasks from './pages/Tasks';
+import Pipeline from './pages/Pipeline';
+import Contacts from './pages/Contacts';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -44,11 +47,14 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
+                <Route path="/contacts" element={<Contacts />} />
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/qbr" element={<QBR />} />
+                <Route path="/pipeline" element={<Pipeline />} />
                 <Route path="/churn" element={<ChurnRecords />} />
                 <Route path="/goals" element={<Goals />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
+                <Route path="/tasks" element={<Tasks />} />
                 <Route path="/change-password" element={<ChangePassword />} />
 
                 {/* Admin Routes */}

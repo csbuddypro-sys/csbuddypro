@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
-  churnRecords, goals, interactions } from './src/db/schema';
+  churnRecords, goals, interactions, accountHealthHistory, tasks, notifications } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -47,6 +47,193 @@ async function startServer() {
       return res.status(403).json({ error: "Forbidden: Admin access required" });
     }
     next();
+  };
+
+  const logHealthPoint = async ({
+    accountId,
+    health,
+    source,
+    changedBy,
+    note,
+  }: {
+    accountId: string;
+    health: number;
+    source: string;
+    changedBy?: string | null;
+    note?: string | null;
+  }) => {
+    await db.insert(accountHealthHistory).values({
+      id: crypto.randomUUID(),
+      accountId,
+      health,
+      source,
+      changedBy: changedBy || null,
+      note: note || null,
+      createdAt: new Date(),
+    });
+  };
+
+  const createNotification = async ({
+    userId,
+    accountId,
+    title,
+    message,
+    severity,
+    source,
+  }: {
+    userId: string;
+    accountId?: string | null;
+    title: string;
+    message: string;
+    severity: 'info' | 'warning' | 'critical';
+    source: string;
+  }) => {
+    const existing = await db.select().from(notifications).where(and(
+      eq(notifications.userId, userId),
+      eq(notifications.title, title),
+      eq(notifications.message, message),
+      eq(notifications.isRead, false),
+    )).limit(1);
+    if (existing.length > 0) return existing[0];
+    const [row] = await db.insert(notifications).values({
+      id: crypto.randomUUID(),
+      userId,
+      accountId: accountId || null,
+      title,
+      message,
+      severity,
+      source,
+      isRead: false,
+      createdAt: new Date(),
+    }).returning();
+    return row;
+  };
+
+  const createTaskIfMissing = async ({
+    accountId,
+    title,
+    description,
+    source,
+    priority,
+    dueDate,
+    assignedTo,
+    createdBy,
+  }: {
+    accountId?: string | null;
+    title: string;
+    description?: string;
+    source: string;
+    priority: 'Low' | 'Medium' | 'High';
+    dueDate?: Date | null;
+    assignedTo?: string | null;
+    createdBy?: string | null;
+  }) => {
+    const whereClause = accountId
+      ? and(eq(tasks.title, title), eq(tasks.source, source), eq(tasks.status, 'Open'), eq(tasks.accountId, accountId))
+      : and(eq(tasks.title, title), eq(tasks.source, source), eq(tasks.status, 'Open'));
+    const existing = await db.select().from(tasks).where(whereClause).limit(1);
+    if (existing.length > 0) return existing[0];
+    const [row] = await db.insert(tasks).values({
+      id: crypto.randomUUID(),
+      accountId: accountId || null,
+      title,
+      description: description || null,
+      source,
+      priority,
+      status: 'Open',
+      dueDate: dueDate || null,
+      assignedTo: assignedTo || null,
+      createdBy: createdBy || null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).returning();
+    return row;
+  };
+
+  const runAutomationSweepForUser = async (userId: string, userRole: string) => {
+    const assignedAccountIds = userRole === 'admin'
+      ? []
+      : (await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true))))
+          .map(r => r.accountId);
+
+    const scopedAccounts = userRole === 'admin'
+      ? await db.select().from(accounts)
+      : (assignedAccountIds.length > 0
+          ? await db.select().from(accounts).where(inArray(accounts.id, assignedAccountIds))
+          : []);
+
+    const now = new Date();
+    const dayMs = 1000 * 60 * 60 * 24;
+    const daysUntil = (date: Date) => Math.ceil((date.getTime() - now.getTime()) / dayMs);
+
+    for (const account of scopedAccounts) {
+      const renewalDate = account.renewalDate ? new Date(account.renewalDate) : null;
+      const renewalInDays = renewalDate ? daysUntil(renewalDate) : null;
+
+      if (renewalDate && renewalInDays !== null && renewalInDays <= 30) {
+        await createNotification({
+          userId,
+          accountId: account.id,
+          title: 'Renewal Alert',
+          message: `${account.name} renews in ${Math.max(renewalInDays, 0)} day(s).`,
+          severity: renewalInDays <= 7 ? 'critical' : 'warning',
+          source: 'renewal',
+        });
+      }
+
+      if ((account.health || 0) < 40) {
+        await createTaskIfMissing({
+          accountId: account.id,
+          title: `Playbook: Recover ${account.name} health`,
+          description: 'Health < 40. Run recovery playbook: exec alignment, adoption plan, and weekly checkpoint.',
+          source: 'playbook',
+          priority: 'High',
+          dueDate: new Date(now.getTime() + (7 * dayMs)),
+          assignedTo: account.csmId || userId,
+          createdBy: userId,
+        });
+        await createNotification({
+          userId,
+          accountId: account.id,
+          title: 'Health Critical',
+          message: `${account.name} health is ${account.health}. Recovery playbook task created.`,
+          severity: 'critical',
+          source: 'health',
+        });
+      }
+    }
+
+    const interactionRows = await db.select().from(interactions);
+    for (const item of interactionRows) {
+      if (!item.nextActionDate) continue;
+      if (daysUntil(new Date(item.nextActionDate)) >= 0) continue;
+      const [acc] = await db.select({ id: accounts.id, name: accounts.name, csmId: accounts.csmId })
+        .from(accounts)
+        .where(eq(accounts.id, item.accountId));
+      if (!acc) continue;
+      if (userRole !== 'admin' && acc.csmId !== userId) continue;
+
+      await createTaskIfMissing({
+        accountId: acc.id,
+        title: `Overdue follow-up for ${acc.name}`,
+        description: item.nextAction || 'Follow up on overdue interaction action item.',
+        source: 'interaction',
+        priority: 'Medium',
+        dueDate: new Date(item.nextActionDate),
+        assignedTo: acc.csmId || userId,
+        createdBy: userId,
+      });
+      await createNotification({
+        userId,
+        accountId: acc.id,
+        title: 'Interaction Follow-up Overdue',
+        message: `${acc.name} has an overdue next action from interaction log.`,
+        severity: 'warning',
+        source: 'interaction',
+      });
+    }
   };
 
   // ── Auth Routes ──────────────────────────────────────────────
@@ -314,6 +501,7 @@ async function startServer() {
           tier: accounts.tier, health: accounts.health, arr: accounts.arr,
           mrr: accounts.mrr, employees: accounts.employees, location: accounts.location,
           modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
+          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
           csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
           notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
         })
@@ -327,6 +515,7 @@ async function startServer() {
           tier: accounts.tier, health: accounts.health, arr: accounts.arr,
           mrr: accounts.mrr, employees: accounts.employees, location: accounts.location,
           modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
+          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
           csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
           notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
           csmRole: accountAssignments.roleType,
@@ -341,7 +530,21 @@ async function startServer() {
         .orderBy(desc(accounts.createdAt));
       }
       const results = await query;
-      res.json(results);
+      const { tier, status, renewWithinDays, healthLt } = req.query as Record<string, string | undefined>;
+      const now = new Date();
+      const filtered = results.filter((acc: any) => {
+        if (tier && acc.tier !== tier) return false;
+        if (status && acc.status !== status) return false;
+        if (healthLt && Number(acc.health ?? 0) >= Number(healthLt)) return false;
+        if (renewWithinDays) {
+          const renewal = acc.renewalDate ? new Date(acc.renewalDate) : null;
+          if (!renewal) return false;
+          const diff = Math.ceil((renewal.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+          if (diff > Number(renewWithinDays)) return false;
+        }
+        return true;
+      });
+      res.json(filtered);
     } catch (err) {
       console.error("Error fetching accounts:", err);
       res.status(500).json({ error: "Failed to fetch accounts" });
@@ -356,6 +559,13 @@ async function startServer() {
         ...data,
         createdAt: new Date(),
       }).returning();
+      await logHealthPoint({
+        accountId: newAccount.id,
+        health: Number(newAccount.health ?? 100),
+        source: 'account_create',
+        changedBy: (req as any).user?.id,
+        note: 'Initial health baseline',
+      });
       res.json(newAccount);
     } catch (err) {
       console.error("Error creating account:", err);
@@ -374,10 +584,10 @@ async function startServer() {
         "Subscription Renewal On", "Agreement Doc URL", "PH Sales Contact",
         "Modules Purchased", "Modules Not Adopted", "Modules Not Adopted Reason", "Notes",
         "Primary CSM Email", "Secondary CSM Email", "Payroll CSM Email",
-        "Primary Contact Name", "Primary Contact Email", "Primary Contact Phone", "Primary Contact Designation",
-        "Secondary Contact Name", "Secondary Contact Email", "Secondary Contact Phone",
-        "HR Contact Name", "HR Contact Email",
-        "Finance Contact Name", "Finance Contact Email",
+        "Decision Maker Name", "Decision Maker Email", "Decision Maker Phone", "Decision Maker Designation",
+        "Champion Name", "Champion Email", "Champion Phone", "Champion Designation",
+        "Billing Contact Name", "Billing Contact Email", "Billing Contact Phone", "Billing Contact Designation",
+        "Technical Admin Name", "Technical Admin Email", "Technical Admin Phone", "Technical Admin Designation",
       ];
       const sampleRow = [
         "", "Acme Corp", "Live", "Gold", "120000", "10000",
@@ -386,8 +596,10 @@ async function startServer() {
         "2026-01-31", "https://drive.google.com/sample", "John Sales",
         "Payroll,Attendance,Leave", "Leave", "Training pending", "Key account",
         "csm@yourcompany.com", "", "",
-        "Raj Kumar", "raj@acme.com", "+91-9999999999", "HR Manager",
-        "", "", "", "", "", "", "",
+        "Raj Kumar", "raj@acme.com", "+91-9999999999", "VP Operations",
+        "Asha Shah", "asha@acme.com", "+91-9888888888", "Program Manager",
+        "Nina Dsouza", "nina@acme.com", "+91-9777777777", "Controller",
+        "Dev Menon", "dev@acme.com", "+91-9666666666", "IT Administrator",
       ];
       const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
       res.setHeader('Content-Type', 'text/csv');
@@ -489,10 +701,10 @@ async function startServer() {
           }
 
           const contactDefs = [
-            { prefix: 'Primary Contact',   type: 'primary' },
-            { prefix: 'Secondary Contact', type: 'secondary' },
-            { prefix: 'HR Contact',        type: 'hr_management' },
-            { prefix: 'Finance Contact',   type: 'finance' },
+            { prefix: 'Decision Maker', type: 'decision_maker' },
+            { prefix: 'Champion', type: 'champion' },
+            { prefix: 'Billing Contact', type: 'billing_contact' },
+            { prefix: 'Technical Admin', type: 'technical_admin' },
           ];
           for (const { prefix, type } of contactDefs) {
             const name = row[`${prefix} Name`];
@@ -542,6 +754,9 @@ async function startServer() {
         subscriptionStartedOn: accounts.subscriptionStartedOn,
         anticipatedGoLiveDate: accounts.anticipatedGoLiveDate,
         renewalDate: accounts.renewalDate,
+        renewalStage: accounts.renewalStage,
+        renewalProbability: accounts.renewalProbability,
+        forecastArr: accounts.forecastArr,
         agreementDocUrl: accounts.agreementDocUrl,
         phSalesContact: accounts.phSalesContact,
         modulesNotAdopted: accounts.modulesNotAdopted,
@@ -561,12 +776,59 @@ async function startServer() {
     }
   });
 
+  app.get("/api/accounts/:id/health-history", authenticate, async (req, res) => {
+    try {
+      const rows = await db.select({
+        id: accountHealthHistory.id,
+        health: accountHealthHistory.health,
+        source: accountHealthHistory.source,
+        note: accountHealthHistory.note,
+        createdAt: accountHealthHistory.createdAt,
+        changedByName: users.name,
+      })
+      .from(accountHealthHistory)
+      .leftJoin(users, eq(accountHealthHistory.changedBy, users.id))
+      .where(eq(accountHealthHistory.accountId, req.params.id))
+      .orderBy(accountHealthHistory.createdAt);
+
+      if (rows.length === 0) {
+        const [account] = await db.select({
+          id: accounts.id,
+          health: accounts.health,
+          createdAt: accounts.createdAt,
+        }).from(accounts).where(eq(accounts.id, req.params.id));
+        if (!account) return res.status(404).json({ error: "Account not found" });
+        await logHealthPoint({
+          accountId: account.id,
+          health: Number(account.health ?? 100),
+          source: 'backfill',
+          note: 'Auto-created baseline from current account health',
+        });
+        return res.json([{
+          id: `backfill-${account.id}`,
+          health: Number(account.health ?? 100),
+          source: 'backfill',
+          note: 'Auto-created baseline from current account health',
+          createdAt: account.createdAt,
+          changedByName: null,
+        }]);
+      }
+
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching health history:", err);
+      res.status(500).json({ error: "Failed to fetch health history" });
+    }
+  });
+
   // ✅ UPDATED: Secondary CSM blocked from editing; Payroll CSM can edit
   app.patch("/api/accounts/:id", authenticate, async (req, res) => {
     const accountId = req.params.id;
     const updates = req.body;
     try {
       const user = (req as any).user;
+      const [existingAccount] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+      if (!existingAccount) return res.status(404).json({ error: "Account not found" });
 
       if (user.role !== 'admin') {
         const assignments = await db.select()
@@ -593,7 +855,7 @@ async function startServer() {
         'location', 'modulesPurchased', 'modulesNotAdopted', 'modulesNotAdoptedReason',
         'billingCycle', 'contractSignedDate', 'paymentReceivedDate',
         'subscriptionStartedOn', 'anticipatedGoLiveDate',
-        'renewalDate', 'agreementDocUrl', 'phSalesContact',
+        'renewalDate', 'renewalStage', 'renewalProbability', 'forecastArr', 'agreementDocUrl', 'phSalesContact',
         'csmId', 'churnRisk', 'notes', 'customData',
       ];
 
@@ -607,6 +869,38 @@ async function startServer() {
       }
 
       await db.update(accounts).set(updateData).where(eq(accounts.id, accountId));
+
+      if (updateData.health !== undefined && Number(updateData.health) !== Number(existingAccount.health)) {
+        await logHealthPoint({
+          accountId,
+          health: Number(updateData.health),
+          source: 'manual_update',
+          changedBy: user?.id,
+          note: `Health changed from ${existingAccount.health} to ${updateData.health}`,
+        });
+        if (Number(updateData.health) < 40) {
+          await createTaskIfMissing({
+            accountId,
+            title: `Playbook: Recover ${existingAccount.name} health`,
+            description: 'Health dropped below 40. Execute escalation + adoption recovery workflow.',
+            source: 'playbook',
+            priority: 'High',
+            dueDate: new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)),
+            assignedTo: existingAccount.csmId || user?.id,
+            createdBy: user?.id,
+          });
+          if (existingAccount.csmId) {
+            await createNotification({
+              userId: existingAccount.csmId,
+              accountId,
+              title: 'Playbook Triggered',
+              message: `${existingAccount.name} health dropped below 40. A recovery task was created.`,
+              severity: 'critical',
+              source: 'playbook',
+            });
+          }
+        }
+      }
       res.json({ success: true });
     } catch (err) {
       console.error("Error updating account:", err);
@@ -785,11 +1079,15 @@ async function startServer() {
 
       if (existing) {
         await db.update(accountContacts).set({
-          name, designation, email, phone,
+          name:        name        ?? existing.name,
+          designation: designation ?? existing.designation,
+          email:       email       ?? existing.email,
+          phone:       phone       ?? existing.phone,
           updatedBy: (req as any).user.id,
           updatedAt: new Date(),
         }).where(eq(accountContacts.id, existing.id));
       } else {
+        if (!name) return res.status(400).json({ error: "Name is required for new contacts" });
         await db.insert(accountContacts).values({
           accountId, contactType, name, designation, email, phone,
           updatedBy: (req as any).user.id,
@@ -799,6 +1097,108 @@ async function startServer() {
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to save contact" });
+    }
+  });
+
+  app.get("/api/contacts", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: accountContacts.id,
+            accountId: accountContacts.accountId,
+            accountName: accounts.name,
+            contactType: accountContacts.contactType,
+            name: accountContacts.name,
+            designation: accountContacts.designation,
+            email: accountContacts.email,
+            phone: accountContacts.phone,
+            updatedAt: accountContacts.updatedAt,
+          })
+          .from(accountContacts)
+          .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
+          .orderBy(desc(accountContacts.updatedAt))
+        : await db.select({
+            id: accountContacts.id,
+            accountId: accountContacts.accountId,
+            accountName: accounts.name,
+            contactType: accountContacts.contactType,
+            name: accountContacts.name,
+            designation: accountContacts.designation,
+            email: accountContacts.email,
+            phone: accountContacts.phone,
+            updatedAt: accountContacts.updatedAt,
+          })
+          .from(accountContacts)
+          .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
+          .where(eq(accounts.csmId, user.id))
+          .orderBy(desc(accountContacts.updatedAt));
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching contacts:", err);
+      res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  app.get("/api/contacts/sample-csv", authenticate, async (_req, res) => {
+    const headers = ['Account Name', 'Contact Role', 'Name', 'Designation', 'Email', 'Phone'];
+    const sampleRow = ['Acme Corp', 'decision_maker', 'Raj Kumar', 'VP Operations', 'raj@acme.com', '+91-9999999999'];
+    const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename=contacts_template.csv');
+    res.send(csvContent);
+  });
+
+  app.post("/api/contacts/bulk-upload", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const rows: any[] = Array.isArray(req.body?.data) ? req.body.data : [];
+      let created = 0;
+      let updated = 0;
+
+      for (const row of rows) {
+        const accountName = row['Account Name'];
+        const name = row['Name'];
+        const contactType = (row['Contact Role'] || '').toLowerCase();
+        if (!accountName || !name || !contactType) continue;
+
+        const [account] = await db.select().from(accounts).where(eq(accounts.name, accountName));
+        if (!account) continue;
+        if (user.role !== 'admin' && account.csmId !== user.id) continue;
+
+        const payload = {
+          name,
+          designation: row['Designation'] || null,
+          email: row['Email'] || null,
+          phone: row['Phone'] || null,
+          updatedBy: user.id,
+          updatedAt: new Date(),
+        };
+
+        const [existing] = await db.select().from(accountContacts).where(and(
+          eq(accountContacts.accountId, account.id),
+          eq(accountContacts.contactType, contactType),
+          eq(accountContacts.name, name),
+        ));
+
+        if (existing) {
+          await db.update(accountContacts).set(payload).where(eq(accountContacts.id, existing.id));
+          updated++;
+        } else {
+          await db.insert(accountContacts).values({
+            id: crypto.randomUUID(),
+            accountId: account.id,
+            contactType,
+            ...payload,
+          });
+          created++;
+        }
+      }
+
+      res.json({ created, updated });
+    } catch (err) {
+      console.error("Error bulk uploading contacts:", err);
+      res.status(500).json({ error: "Failed to import contacts" });
     }
   });
 
@@ -850,6 +1250,138 @@ async function startServer() {
     } catch (err) {
       console.error('Error saving onboarding', err);
       res.status(500).json({ error: 'Failed to save onboarding' });
+    }
+  });
+
+  app.get("/api/tasks", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      await runAutomationSweepForUser(user.id, user.role);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: tasks.id,
+            accountId: tasks.accountId,
+            accountName: accounts.name,
+            title: tasks.title,
+            description: tasks.description,
+            source: tasks.source,
+            priority: tasks.priority,
+            status: tasks.status,
+            dueDate: tasks.dueDate,
+            assignedTo: tasks.assignedTo,
+            assignedToName: users.name,
+            createdAt: tasks.createdAt,
+            completedAt: tasks.completedAt,
+          })
+          .from(tasks)
+          .leftJoin(accounts, eq(tasks.accountId, accounts.id))
+          .leftJoin(users, eq(tasks.assignedTo, users.id))
+          .orderBy(desc(tasks.createdAt))
+        : await db.select({
+            id: tasks.id,
+            accountId: tasks.accountId,
+            accountName: accounts.name,
+            title: tasks.title,
+            description: tasks.description,
+            source: tasks.source,
+            priority: tasks.priority,
+            status: tasks.status,
+            dueDate: tasks.dueDate,
+            assignedTo: tasks.assignedTo,
+            assignedToName: users.name,
+            createdAt: tasks.createdAt,
+            completedAt: tasks.completedAt,
+          })
+          .from(tasks)
+          .leftJoin(accounts, eq(tasks.accountId, accounts.id))
+          .leftJoin(users, eq(tasks.assignedTo, users.id))
+          .where(or(eq(tasks.assignedTo, user.id), eq(accounts.csmId, user.id)))
+          .orderBy(desc(tasks.createdAt));
+
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching tasks:", err);
+      res.status(500).json({ error: "Failed to fetch tasks" });
+    }
+  });
+
+  app.post("/api/tasks", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, title, description, priority, dueDate, assignedTo } = req.body;
+      const [row] = await db.insert(tasks).values({
+        id: crypto.randomUUID(),
+        accountId: accountId || null,
+        title,
+        description: description || null,
+        source: 'manual',
+        priority: priority || 'Medium',
+        status: 'Open',
+        dueDate: dueDate ? new Date(dueDate) : null,
+        assignedTo: assignedTo || user.id,
+        createdBy: user.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      res.json(row);
+    } catch (err) {
+      console.error("Error creating task:", err);
+      res.status(500).json({ error: "Failed to create task" });
+    }
+  });
+
+  app.patch("/api/tasks/:id", authenticate, async (req, res) => {
+    try {
+      const { status, priority, dueDate } = req.body;
+      const updateData: any = { updatedAt: new Date() };
+      if (status) updateData.status = status;
+      if (priority) updateData.priority = priority;
+      if (dueDate !== undefined) updateData.dueDate = dueDate ? new Date(dueDate) : null;
+      if (status === 'Completed') updateData.completedAt = new Date();
+      await db.update(tasks).set(updateData).where(eq(tasks.id, req.params.id));
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error updating task:", err);
+      res.status(500).json({ error: "Failed to update task" });
+    }
+  });
+
+  app.get("/api/notifications", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      await runAutomationSweepForUser(user.id, user.role);
+      const rows = await db.select({
+        id: notifications.id,
+        accountId: notifications.accountId,
+        accountName: accounts.name,
+        title: notifications.title,
+        message: notifications.message,
+        severity: notifications.severity,
+        source: notifications.source,
+        isRead: notifications.isRead,
+        createdAt: notifications.createdAt,
+      })
+      .from(notifications)
+      .leftJoin(accounts, eq(notifications.accountId, accounts.id))
+      .where(eq(notifications.userId, user.id))
+      .orderBy(desc(notifications.createdAt));
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching notifications:", err);
+      res.status(500).json({ error: "Failed to fetch notifications" });
+    }
+  });
+
+  app.patch("/api/notifications/:id/read", authenticate, async (req, res) => {
+    try {
+      await db.update(notifications)
+        .set({ isRead: true })
+        .where(eq(notifications.id, req.params.id));
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error marking notification as read:", err);
+      res.status(500).json({ error: "Failed to update notification" });
     }
   });
 
@@ -925,15 +1457,67 @@ async function startServer() {
       const userId   = (req as any).user.id;
       const userRole = (req as any).user.role;
       let myAccounts;
+      let myQbrs;
       if (userRole === 'admin') {
         myAccounts = await db.select().from(accounts);
+        myQbrs = await db.select().from(qbr);
       } else {
         const myAssignments = await db.select({ accountId: accountAssignments.accountId })
           .from(accountAssignments)
           .where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true)));
         const myAccountIds = myAssignments.map(a => a.accountId);
         myAccounts = myAccountIds.length === 0 ? [] : await db.select().from(accounts).where(inArray(accounts.id, myAccountIds));
+        myQbrs = myAccountIds.length === 0 ? [] : await db.select().from(qbr).where(inArray(qbr.accountId, myAccountIds));
       }
+
+      await runAutomationSweepForUser(userId, userRole);
+      const automatedTasks = (userRole === 'admin'
+        ? await db.select({
+            id: tasks.id,
+            title: tasks.title,
+            description: tasks.description,
+            source: tasks.source,
+            priority: tasks.priority,
+            status: tasks.status,
+            dueDate: tasks.dueDate,
+            accountName: accounts.name,
+          })
+          .from(tasks)
+          .leftJoin(accounts, eq(tasks.accountId, accounts.id))
+          .where(eq(tasks.status, 'Open'))
+          .orderBy(desc(tasks.createdAt))
+        : await db.select({
+            id: tasks.id,
+            title: tasks.title,
+            description: tasks.description,
+            source: tasks.source,
+            priority: tasks.priority,
+            status: tasks.status,
+            dueDate: tasks.dueDate,
+            accountName: accounts.name,
+          })
+          .from(tasks)
+          .leftJoin(accounts, eq(tasks.accountId, accounts.id))
+          .where(and(eq(tasks.status, 'Open'), or(eq(tasks.assignedTo, userId), eq(accounts.csmId, userId))))
+          .orderBy(desc(tasks.createdAt))
+      ).slice(0, 12);
+
+      const userNotifications = await db.select({
+        id: notifications.id,
+        title: notifications.title,
+        message: notifications.message,
+        severity: notifications.severity,
+        isRead: notifications.isRead,
+        accountName: accounts.name,
+        createdAt: notifications.createdAt,
+      })
+      .from(notifications)
+      .leftJoin(accounts, eq(notifications.accountId, accounts.id))
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt));
+
+      const unreadNotifications = userNotifications.filter(n => !n.isRead).slice(0, 12);
+
       const totalArr  = myAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
       const avgHealth = myAccounts.length > 0
         ? Math.round(myAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / myAccounts.length)
@@ -951,7 +1535,15 @@ async function startServer() {
           name: a.name, arr: `$${(Number(a.arr || 0) / 1000).toFixed(0)}k`,
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
-      res.json({ totalAccounts: myAccounts.length, totalArr: `$${(totalArr / 1000000).toFixed(1)}M`, avgHealth: `${avgHealth}%`, healthData, atRisk });
+      res.json({
+        totalAccounts: myAccounts.length,
+        totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
+        avgHealth: `${avgHealth}%`,
+        healthData,
+        atRisk,
+        automatedTasks,
+        notifications: unreadNotifications,
+      });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch stats" });
     }
@@ -1065,6 +1657,18 @@ async function startServer() {
         completedDate: completedDate ? new Date(completedDate) : null,
         status, outcome, risks, nextSteps, healthBefore, healthAfter,
       }).returning();
+      if (healthAfter !== null && healthAfter !== undefined && status === 'Completed') {
+        await db.update(accounts)
+          .set({ health: Number(healthAfter) })
+          .where(eq(accounts.id, accountId));
+        await logHealthPoint({
+          accountId,
+          health: Number(healthAfter),
+          source: 'qbr_update',
+          changedBy: (req as any).user?.id,
+          note: 'Health synced from completed QBR outcome',
+        });
+      }
       res.json(row);
     } catch (err) {
       res.status(500).json({ error: "Failed to create QBR" });
@@ -1074,11 +1678,27 @@ async function startServer() {
   app.patch("/api/qbr/:id", authenticate, async (req, res) => {
     const { status, outcome, risks, nextSteps, healthBefore, healthAfter, completedDate, scheduledDate } = req.body;
     try {
+      const [existingQbr] = await db.select().from(qbr).where(eq(qbr.id, req.params.id));
+      if (!existingQbr) return res.status(404).json({ error: "QBR not found" });
+
       await db.update(qbr).set({
         status, outcome, risks, nextSteps, healthBefore, healthAfter,
         completedDate: completedDate ? new Date(completedDate) : null,
         scheduledDate: scheduledDate ? new Date(scheduledDate) : undefined,
       }).where(eq(qbr.id, req.params.id));
+
+      if (healthAfter !== null && healthAfter !== undefined && status === 'Completed') {
+        await db.update(accounts)
+          .set({ health: Number(healthAfter) })
+          .where(eq(accounts.id, existingQbr.accountId));
+        await logHealthPoint({
+          accountId: existingQbr.accountId,
+          health: Number(healthAfter),
+          source: 'qbr_update',
+          changedBy: (req as any).user?.id,
+          note: `Health synced from QBR update (${existingQbr.id})`,
+        });
+      }
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to update QBR" });

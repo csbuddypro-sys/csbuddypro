@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from 'react';
+import Papa from 'papaparse';
+import { Download, Upload, Search } from 'lucide-react';
+
+export default function Contacts() {
+  const [contacts, setContacts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+
+  const fetchContacts = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/contacts');
+      const data = await res.json();
+      if (Array.isArray(data)) setContacts(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchContacts(); }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter((c) =>
+      `${c.name} ${c.email || ''} ${c.accountName || ''} ${c.contactType || ''}`.toLowerCase().includes(q)
+    );
+  }, [contacts, query]);
+
+  const downloadSample = () => window.open('/api/contacts/sample-csv', '_blank');
+
+  const exportContacts = () => {
+    if (contacts.length === 0) return;
+    const rows = contacts.map((c) => ({
+      'Account Name': c.accountName,
+      'Contact Role': c.contactType,
+      Name: c.name,
+      Designation: c.designation || '',
+      Email: c.email || '',
+      Phone: c.phone || '',
+    }));
+    const csv = Papa.unparse(rows);
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `contacts-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const uploadContacts = async (file: File) => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: async (results) => {
+        await fetch('/api/contacts/bulk-upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: results.data }),
+        });
+        fetchContacts();
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-8 pb-12">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-zinc-900">Contacts</h1>
+          <p className="text-zinc-500 mt-1">CRM contacts linked to customer accounts.</p>
+        </div>
+        <div className="flex gap-3">
+          <button onClick={exportContacts} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
+            <Download className="w-4 h-4" />
+            Export CSV
+          </button>
+          <button onClick={downloadSample} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
+            <Download className="w-4 h-4" />
+            Sample CSV
+          </button>
+          <label className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 cursor-pointer">
+            <Upload className="w-4 h-4" />
+            Upload CSV
+            <input
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) uploadContacts(file);
+              }}
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-zinc-100">
+          <div className="relative max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search contacts..."
+              className="w-full pl-10 pr-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm"
+            />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
+                <th className="px-6 py-3">Name</th>
+                <th className="px-6 py-3">Role</th>
+                <th className="px-6 py-3">Account</th>
+                <th className="px-6 py-3">Email</th>
+                <th className="px-6 py-3">Phone</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={5}>Loading...</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={5}>No contacts found.</td></tr>}
+              {filtered.map((c) => (
+                <tr key={c.id}>
+                  <td className="px-6 py-4 font-medium text-zinc-900">{c.name}</td>
+                  <td className="px-6 py-4 text-zinc-700">{c.contactType}</td>
+                  <td className="px-6 py-4 text-zinc-700">{c.accountName}</td>
+                  <td className="px-6 py-4 text-zinc-700">{c.email || '-'}</td>
+                  <td className="px-6 py-4 text-zinc-700">{c.phone || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

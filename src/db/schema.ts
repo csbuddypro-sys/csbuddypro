@@ -31,6 +31,9 @@ export const accounts = pgTable("accounts", {
   subscriptionStartedOn: timestamp("subscription_started_on"),
   anticipatedGoLiveDate: timestamp("anticipated_go_live_date"),
   renewalDate: timestamp("renewal_date").notNull(),
+  renewalStage: text("renewal_stage").default("Identified").notNull(), // Identified, In Negotiation, Verbal Commit, Renewed, Churned
+  renewalProbability: integer("renewal_probability").default(50).notNull(), // 0-100
+  forecastArr: decimal("forecast_arr", { precision: 12, scale: 2 }), // ARR expected at renewal
   agreementDocUrl: text("agreement_doc_url"),
   phSalesContact: text("ph_sales_contact"),
   modulesPurchased: text("modules_purchased"), // Comma separated or JSON
@@ -67,7 +70,7 @@ export const assignmentLogs = pgTable("assignment_logs", {
 export const accountContacts = pgTable("account_contacts", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
-  contactType: text("contact_type").notNull(), // primary, secondary, hr_management, finance
+  contactType: text("contact_type").notNull(), // decision_maker, champion, billing_contact, technical_admin, end_user_lead
   name: text("name").notNull(),
   designation: text("designation"),
   email: text("email"),
@@ -127,6 +130,44 @@ export const qbr = pgTable("qbr", {
   nextSteps: text("next_steps"),
   healthBefore: integer("health_before"),
   healthAfter: integer("health_after"),
+});
+
+export const accountHealthHistory = pgTable("account_health_history", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  health: integer("health").notNull(),
+  source: text("source").notNull(), // account_create, manual_update, qbr_update, backfill
+  note: text("note"),
+  changedBy: uuid("changed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  title: text("title").notNull(),
+  description: text("description"),
+  source: text("source").notNull(), // playbook, manual, renewal, qbr, interaction
+  priority: text("priority").default("Medium").notNull(), // Low, Medium, High
+  status: text("status").default("Open").notNull(), // Open, In Progress, Completed
+  dueDate: timestamp("due_date"),
+  assignedTo: uuid("assigned_to").references(() => users.id),
+  createdBy: uuid("created_by").references(() => users.id),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const notifications = pgTable("notifications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  severity: text("severity").default("info").notNull(), // info, warning, critical
+  source: text("source").notNull(), // renewal, health, qbr, interaction, playbook
+  isRead: boolean("is_read").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const churnRecords = pgTable("churn_records", {
@@ -195,6 +236,7 @@ export const accountsRelations = relations(accounts, ({ one, many }) => ({
   churnRecords: many(churnRecords),
   assignments: many(accountAssignments),
   contacts: many(accountContacts),
+  healthHistory: many(accountHealthHistory),
 }));
 
 export const accountAssignmentsRelations = relations(accountAssignments, ({ one }) => ({
