@@ -31,11 +31,25 @@ export default function App() {
 
   useEffect(() => {
     fetch('/api/auth/check-empty')
-      .then(res => res.json())
-      .then(data => setIsEmpty(data.isEmpty));
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`check-empty failed: ${res.status}`);
+        return res.json();
+      })
+      .then((data) => setIsEmpty(Boolean(data?.isEmpty)))
+      .catch((err) => {
+        console.error('Failed to check initial auth state:', err);
+        // Fail open to signup instead of rendering a blank page forever.
+        setIsEmpty(true);
+      });
   }, []);
 
-  if (isEmpty === null) return null;
+  if (isEmpty === null) {
+    return (
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center text-zinc-500">
+        Loading…
+      </div>
+    );
+  }
 
   return (
     <AuthProvider>
