@@ -17,8 +17,7 @@ const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
 
 async function startServer() {
   const app = express();
-  const HOST = process.env.HOST || "0.0.0.0";
-  const PORT = Number(process.env.PORT) || 10000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json());
   app.use(cookieParser());
