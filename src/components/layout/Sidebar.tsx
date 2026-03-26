@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../auth';
 import {
   LayoutDashboard,
@@ -14,19 +15,31 @@ import {
   PieChart,
   TrendingDown,
   Kanban,
-  Activity
+  Activity,
+  CheckSquare,
+  Contact,
+  FilePlus2,
+  MessageSquarePlus,
+  UsersRound,
+  Workflow
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: Briefcase, label: 'Accounts', path: '/accounts' },
+  { icon: Contact, label: 'Contacts', path: '/contacts' },
+  { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
+  { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
   { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
+  { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
+  { icon: MessageSquarePlus, label: 'Customer Feedback Form', path: '/forms/customer-feedback' },
   { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
   { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
   { icon: TrendingDown, label: 'Churn Records', path: '/churn' },
   { icon: Target, label: 'Goals', path: '/goals' },
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
+  { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
 ];
 
 const adminItems = [
@@ -40,6 +53,14 @@ export default function Sidebar() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [notificationCount, setNotificationCount] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/notifications')
+      .then(res => res.json())
+      .then(data => setNotificationCount(Array.isArray(data) ? data.filter((n: any) => !n.isRead).length : 0))
+      .catch(() => setNotificationCount(0));
+  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -104,6 +125,14 @@ export default function Sidebar() {
       </nav>
 
       <div className="p-4 border-t border-zinc-100 space-y-4">
+        <div className="px-2">
+          <div className="flex items-center justify-between rounded-lg border border-secondary/20 bg-secondary/10 px-3 py-2">
+            <span className="text-xs font-semibold text-zinc-700">Action Notifications</span>
+            <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-secondary text-white text-[10px] font-bold px-1.5 py-0.5">
+              {notificationCount}
+            </span>
+          </div>
+        </div>
         <div className="flex items-center gap-3 px-2">
           <div className="w-10 h-10 bg-zinc-100 rounded-full flex items-center justify-center font-bold text-zinc-600">
             {user?.name?.charAt(0) || 'U'}
@@ -123,7 +152,7 @@ export default function Sidebar() {
 
 <button
   onClick={handleLogout}
-  className="... same classes as before ..."
+  className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <LogOut className="w-4 h-4" />
   <span>Logout</span>
