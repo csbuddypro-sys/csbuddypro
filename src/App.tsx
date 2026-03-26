@@ -17,22 +17,45 @@ import AdminHealthConfig from './pages/AdminHealthConfig';
 import AdminFieldConfig from './pages/AdminFieldConfig';
 import DashboardLayout from './components/layout/DashboardLayout';
 import ChangePassword from './pages/ChangePassword';
+import Tasks from './pages/Tasks';
+import Pipeline from './pages/Pipeline';
+import Contacts from './pages/Contacts';
+import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
+import SalesHandoffForm from './pages/SalesHandoffForm';
+import PublicForm from './pages/PublicForm';
+import PersonaSetup from './pages/PersonaSetup';
+import PlaybookSetup from './pages/PlaybookSetup';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
 
   useEffect(() => {
     fetch('/api/auth/check-empty')
-      .then(res => res.json())
-      .then(data => setIsEmpty(data.isEmpty));
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`check-empty failed: ${res.status}`);
+        return res.json();
+      })
+      .then((data) => setIsEmpty(Boolean(data?.isEmpty)))
+      .catch((err) => {
+        console.error('Failed to check initial auth state:', err);
+        // Fail open to signup instead of rendering a blank page forever.
+        setIsEmpty(true);
+      });
   }, []);
 
-  if (isEmpty === null) return null;
+  if (isEmpty === null) {
+    return (
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center text-zinc-500">
+        Loading…
+      </div>
+    );
+  }
 
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/public/forms/:token" element={<PublicForm />} />
           {isEmpty ? (
             <Route path="*" element={<Navigate to="/signup" replace />} />
           ) : (
@@ -44,11 +67,18 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
+                <Route path="/contacts" element={<Contacts />} />
+                <Route path="/settings/personas" element={<PersonaSetup />} />
+                <Route path="/settings/playbooks" element={<PlaybookSetup />} />
+                <Route path="/forms/customer-feedback" element={<CustomerFeedbackForm />} />
+                <Route path="/forms/sales-handoff" element={<SalesHandoffForm />} />
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/qbr" element={<QBR />} />
+                <Route path="/pipeline" element={<Pipeline />} />
                 <Route path="/churn" element={<ChurnRecords />} />
                 <Route path="/goals" element={<Goals />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
+                <Route path="/tasks" element={<Tasks />} />
                 <Route path="/change-password" element={<ChangePassword />} />
 
                 {/* Admin Routes */}
