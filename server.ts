@@ -269,6 +269,38 @@ async function startServer() {
     }
   });
 
+  app.post("/api/auth/bootstrap-admin", async (req, res) => {
+    try {
+      const [existingUser] = await db.select({ id: users.id }).from(users).limit(1);
+      if (existingUser) {
+        return res.status(403).json({ error: "Bootstrap is only allowed before the first user is created" });
+      }
+
+      const { name, email, password } = req.body || {};
+      if (!name || !email || !password) {
+        return res.status(400).json({ error: "Name, email and password are required" });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const [newUser] = await db.insert(users).values({
+        id: crypto.randomUUID(),
+        name,
+        email,
+        password: hashedPassword,
+        role: "admin",
+        createdAt: new Date(),
+      }).returning({ id: users.id, name: users.name, email: users.email, role: users.role });
+
+      res.status(201).json(newUser);
+    } catch (err: any) {
+      if (String(err?.message || "").includes("duplicate key")) {
+        return res.status(409).json({ error: "Email already exists" });
+      }
+      console.error("Error bootstrapping admin:", err);
+      res.status(500).json({ error: "Failed to create initial admin" });
+    }
+  });
+
   app.post("/api/auth/logout", (req, res) => {
     res.clearCookie("session");
     res.json({ success: true });

@@ -11,10 +11,10 @@ export default function Signup() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const res = await fetch('/api/admin/users', {
+      const res = await fetch('/api/auth/bootstrap-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, role: 'admin' })
+        body: JSON.stringify(formData)
       });
       if (res.ok) {
         navigate('/login');
