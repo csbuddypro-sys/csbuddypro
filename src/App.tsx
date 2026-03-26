@@ -30,17 +30,23 @@ export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
 
   useEffect(() => {
+    let active = true;
     fetch('/api/auth/check-empty')
       .then(async (res) => {
         if (!res.ok) throw new Error(`check-empty failed: ${res.status}`);
         return res.json();
       })
-      .then((data) => setIsEmpty(Boolean(data?.isEmpty)))
+      .then((data) => {
+        if (active) setIsEmpty(Boolean(data?.isEmpty));
+      })
       .catch((err) => {
         console.error('Failed to check initial auth state:', err);
         // Fail open to signup instead of rendering a blank page forever.
-        setIsEmpty(true);
+        if (active) setIsEmpty(true);
       });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (isEmpty === null) {
@@ -57,7 +63,10 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           {isEmpty ? (
-            <Route path="*" element={<Navigate to="/signup" replace />} />
+            <>
+              <Route path="/signup" element={<Signup />} />
+              <Route path="*" element={<Navigate to="/signup" replace />} />
+            </>
           ) : (
             <>
               <Route path="/login" element={<Login />} />
