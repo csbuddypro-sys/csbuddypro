@@ -17,7 +17,7 @@ const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 10000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json());
   app.use(cookieParser());
@@ -2201,8 +2201,7 @@ async function startServer() {
   });
 
   // ── Vite / Static ────────────────────────────────────────────
-  const isRenderRuntime = process.env.RENDER === 'true' || Boolean(process.env.RENDER_SERVICE_ID);
-  const isDev = process.env.NODE_ENV === 'development' && !isRenderRuntime;
+  const isDev = process.env.NODE_ENV === 'development';
   const distPath = path.join(process.cwd(), 'dist');
   const hasBuiltClient = fs.existsSync(path.join(distPath, 'index.html'));
 
@@ -2219,9 +2218,8 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const listenHost = process.env.HOST || "0.0.0.0";
-  const server = app.listen(PORT, listenHost, () => {
-    console.log(`Server running on http://${listenHost}:${PORT}`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
 
   // Improve resilience on platforms with intermittent connection resets/timeouts.
