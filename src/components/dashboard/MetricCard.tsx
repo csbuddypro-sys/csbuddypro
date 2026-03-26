@@ -13,8 +13,8 @@ interface MetricCardProps {
 export default function MetricCard({ title, value, change, trend, icon: Icon, color = 'primary' }: MetricCardProps) {
   const colorClasses: Record<string, string> = {
     primary: 'bg-primary/10 text-primary',
-    blue: 'bg-blue-50 text-blue-600',
-    amber: 'bg-amber-50 text-amber-600',
+    blue: 'bg-primary/10 text-primary',
+    amber: 'bg-secondary/15 text-secondary',
     rose: 'bg-rose-50 text-rose-600',
     indigo: 'bg-primary/10 text-primary',
   };
