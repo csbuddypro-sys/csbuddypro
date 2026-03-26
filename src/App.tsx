@@ -57,7 +57,10 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           {isEmpty ? (
-            <Route path="*" element={<Navigate to="/signup" replace />} />
+            <>
+              <Route path="/signup" element={<Signup />} />
+              <Route path="*" element={<Navigate to="/signup" replace />} />
+            </>
           ) : (
             <>
               <Route path="/login" element={<Login />} />

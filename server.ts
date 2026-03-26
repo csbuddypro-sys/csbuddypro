@@ -1,6 +1,7 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
+import fs from "fs";
 import cookieParser from "cookie-parser";
 import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
@@ -2168,7 +2169,11 @@ async function startServer() {
   });
 
   // ── Vite / Static ────────────────────────────────────────────
-  if (process.env.NODE_ENV === 'production') {
+  const isDev = process.env.NODE_ENV === 'development';
+  const distPath = path.join(process.cwd(), 'dist');
+  const hasBuiltClient = fs.existsSync(path.join(distPath, 'index.html'));
+
+  if (!isDev && hasBuiltClient) {
     app.use(express.static(path.join(process.cwd(), 'dist')));
     app.get('*', (req, res) => {
       res.sendFile(path.join(process.cwd(), 'dist', 'index.html'));
