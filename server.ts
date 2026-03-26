@@ -2186,9 +2186,13 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
+
+  // Improve resilience on platforms with intermittent connection resets/timeouts.
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
 }
 
 startServer();
