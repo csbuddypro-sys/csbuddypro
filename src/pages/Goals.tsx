@@ -292,7 +292,11 @@ export default function Goals() {
             <span className="text-xs text-zinc-400 bg-zinc-100 px-2 py-0.5 rounded-full">{teamGoals.length}</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {teamGoals.map(goal => <GoalCard key={goal.id} goal={goal} />)}
+            {teamGoals.map(goal => (
+              <div key={goal.id}>
+                <GoalCard goal={goal} />
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -306,7 +310,11 @@ export default function Goals() {
             <span className="text-xs text-zinc-400 bg-zinc-100 px-2 py-0.5 rounded-full">{individualGoals.length}</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {individualGoals.map(goal => <GoalCard key={goal.id} goal={goal} />)}
+            {individualGoals.map(goal => (
+              <div key={goal.id}>
+                <GoalCard goal={goal} />
+              </div>
+            ))}
           </div>
         </div>
       )}
