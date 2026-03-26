@@ -30,22 +30,26 @@ export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/auth/check-empty')
-      .then(async (res) => {
+    const abortController = new AbortController();
+
+    const bootstrap = async () => {
+      try {
+        const res = await fetch('/api/auth/check-empty', { signal: abortController.signal });
         if (!res.ok) throw new Error(`check-empty failed: ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        if (active) setIsEmpty(Boolean(data?.isEmpty));
-      })
-      .catch((err) => {
+        const data = await res.json();
+        setIsEmpty(Boolean(data?.isEmpty));
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
         console.error('Failed to check initial auth state:', err);
         // Fail open to signup instead of rendering a blank page forever.
-        if (active) setIsEmpty(true);
-      });
+        setIsEmpty(true);
+      }
+    };
+
+    bootstrap();
+
     return () => {
-      active = false;
+      abortController.abort();
     };
   }, []);
 
