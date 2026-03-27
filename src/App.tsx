@@ -25,6 +25,8 @@ import SalesHandoffForm from './pages/SalesHandoffForm';
 import PublicForm from './pages/PublicForm';
 import PersonaSetup from './pages/PersonaSetup';
 import PlaybookSetup from './pages/PlaybookSetup';
+import PortalAdmin from './pages/PortalAdmin';
+import CustomerPortal from './pages/CustomerPortal';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -66,6 +68,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
+          <Route path="/portal" element={<CustomerPortal />} />
           {isEmpty ? (
             <>
               <Route path="/signup" element={<Signup />} />
@@ -99,6 +102,7 @@ export default function App() {
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/health-config" element={<AdminHealthConfig />} />
                 <Route path="/admin/field-config" element={<AdminFieldConfig />} />
+                <Route path="/admin/portal" element={<PortalAdmin />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

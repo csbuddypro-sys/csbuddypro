@@ -7,7 +7,8 @@ import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
-  customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig } from './src/db/schema';
+  customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
+  portalUsers, supportTickets, portalQuickLinks } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -50,6 +51,19 @@ async function startServer() {
       return res.status(403).json({ error: "Forbidden: Admin access required" });
     }
     next();
+  };
+
+  const authenticatePortal = (req: any, res: any, next: any) => {
+    const token = req.cookies.portal_session;
+    if (!token) return res.status(401).json({ error: "Unauthorized" });
+    try {
+      const decoded: any = jwt.verify(token, JWT_SECRET);
+      if (decoded?.type !== 'portal') return res.status(401).json({ error: "Unauthorized" });
+      req.portalUser = decoded;
+      next();
+    } catch {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
   };
 
   const logHealthPoint = async ({
@@ -326,6 +340,87 @@ async function startServer() {
       res.json({ id: dbUser.id, name: dbUser.name, email: dbUser.email, role: dbUser.role });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch user" });
+    }
+  });
+
+  // ── Customer Portal ───────────────────────────────────────────
+  app.post("/api/portal/login", async (req, res) => {
+    try {
+      const { email, password } = req.body || {};
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, email));
+      if (!user || !user.isActive) return res.status(401).json({ error: "Invalid credentials" });
+      const valid = await bcrypt.compare(password || '', user.password);
+      if (!valid) return res.status(401).json({ error: "Invalid credentials" });
+      const token = jwt.sign({ id: user.id, accountId: user.accountId, email: user.email, name: user.name, type: 'portal' }, JWT_SECRET, { expiresIn: '7d' });
+      res.cookie("portal_session", token, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to login" });
+    }
+  });
+
+  app.post("/api/portal/logout", (req, res) => {
+    res.clearCookie("portal_session");
+    res.json({ success: true });
+  });
+
+  app.get("/api/portal/me", authenticatePortal, async (req, res) => {
+    try {
+      const portalUser = (req as any).portalUser;
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, portalUser.accountId));
+      const tickets = await db.select().from(supportTickets).where(eq(supportTickets.accountId, portalUser.accountId));
+      const links = await db.select().from(portalQuickLinks).where(eq(portalQuickLinks.isActive, true));
+      res.json({
+        user: { id: portalUser.id, name: portalUser.name, email: portalUser.email },
+        account: account ? {
+          id: account.id,
+          name: account.name,
+          renewalDate: account.renewalDate,
+          status: account.status,
+          tier: account.tier,
+          health: account.health,
+        } : null,
+        tickets,
+        quickLinks: links,
+      });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to load portal data" });
+    }
+  });
+
+  app.get("/api/portal/tickets", authenticatePortal, async (req, res) => {
+    const portalUser = (req as any).portalUser;
+    const rows = await db.select().from(supportTickets)
+      .where(eq(supportTickets.accountId, portalUser.accountId))
+      .orderBy(desc(supportTickets.createdAt));
+    res.json(rows);
+  });
+
+  app.post("/api/portal/tickets", authenticatePortal, async (req, res) => {
+    try {
+      const portalUser = (req as any).portalUser;
+      const { title, description, ticketType, priority } = req.body || {};
+      if (!title) return res.status(400).json({ error: "Title is required" });
+      const [row] = await db.insert(supportTickets).values({
+        id: crypto.randomUUID(),
+        accountId: portalUser.accountId,
+        portalUserId: portalUser.id,
+        title,
+        description: description || null,
+        ticketType: ticketType || 'issue',
+        priority: priority || 'Medium',
+        status: 'Open',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      res.json(row);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to create ticket" });
     }
   });
 
@@ -1846,6 +1941,69 @@ async function startServer() {
   });
 
   // ── Admin Routes ─────────────────────────────────────────────
+  app.get("/api/admin/portal-users", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select({
+        id: portalUsers.id,
+        name: portalUsers.name,
+        email: portalUsers.email,
+        isActive: portalUsers.isActive,
+        accountId: portalUsers.accountId,
+        accountName: accounts.name,
+        createdAt: portalUsers.createdAt,
+      })
+      .from(portalUsers)
+      .leftJoin(accounts, eq(portalUsers.accountId, accounts.id))
+      .orderBy(desc(portalUsers.createdAt));
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch portal users" });
+    }
+  });
+
+  app.post("/api/admin/portal-users", authenticate, isAdmin, async (req, res) => {
+    try {
+      const { accountId, name, email, password } = req.body || {};
+      if (!accountId || !name || !email || !password) {
+        return res.status(400).json({ error: "accountId, name, email, password are required" });
+      }
+      const hashed = await bcrypt.hash(password, 10);
+      const [row] = await db.insert(portalUsers).values({
+        id: crypto.randomUUID(),
+        accountId,
+        name,
+        email,
+        password: hashed,
+        isActive: true,
+        createdBy: (req as any).user.id,
+        createdAt: new Date(),
+      }).returning({ id: portalUsers.id, name: portalUsers.name, email: portalUsers.email });
+      res.json(row);
+    } catch (err: any) {
+      if (String(err?.message || '').includes('duplicate key')) return res.status(409).json({ error: "Email already exists" });
+      res.status(500).json({ error: "Failed to create portal user" });
+    }
+  });
+
+  app.get("/api/admin/portal-quick-links", authenticate, isAdmin, async (_req, res) => {
+    const rows = await db.select().from(portalQuickLinks).orderBy(desc(portalQuickLinks.createdAt));
+    res.json(rows);
+  });
+
+  app.post("/api/admin/portal-quick-links", authenticate, isAdmin, async (req, res) => {
+    const { label, url, isActive } = req.body || {};
+    if (!label || !url) return res.status(400).json({ error: "label and url are required" });
+    const [row] = await db.insert(portalQuickLinks).values({
+      id: crypto.randomUUID(),
+      label,
+      url,
+      isActive: isActive !== false,
+      createdBy: (req as any).user.id,
+      createdAt: new Date(),
+    }).returning();
+    res.json(row);
+  });
+
   app.get("/api/admin/stats", authenticate, isAdmin, async (req, res) => {
     try {
       const allAccounts    = await db.select().from(accounts);

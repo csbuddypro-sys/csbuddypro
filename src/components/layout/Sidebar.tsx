@@ -47,6 +47,7 @@ const adminItems = [
   { icon: Users, label: 'User Management', path: '/admin/users' },
   { icon: Activity, label: 'Health Config', path: '/admin/health-config' },
   { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
+  { icon: Users, label: 'Portal Setup', path: '/admin/portal' },
 ];
 
 export default function Sidebar() {

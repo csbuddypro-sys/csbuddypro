@@ -362,7 +362,7 @@ export default function Accounts() {
       {/* ── Add Account Modal ── */}
       {showAddAccount && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+          <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="px-8 py-6 border-b border-zinc-100 flex items-center justify-between">
               <h2 className="text-xl font-bold text-zinc-900">Add New Account</h2>
               <button
