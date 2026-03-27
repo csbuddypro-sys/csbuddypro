@@ -31,9 +31,10 @@ const getTypeStyle = (type: string) =>
 
 interface Props {
   accountId: string;
+  canLog?: boolean;
 }
 
-export default function InteractionLog({ accountId }: Props) {
+export default function InteractionLog({ accountId, canLog = true }: Props) {
   const { user }                  = useAuth();
   const [items, setItems]         = useState<Interaction[]>([]);
   const [loading, setLoading]     = useState(true);
@@ -111,13 +112,15 @@ export default function InteractionLog({ accountId }: Props) {
             {items.length} interaction{items.length !== 1 ? 's' : ''} logged
           </p>
         </div>
-        <button
-          onClick={() => { resetForm(); setShowModal(true); }}
-          className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-xl text-sm font-bold hover:bg-zinc-700 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Log Interaction
-        </button>
+        {canLog && (
+          <button
+            onClick={() => { resetForm(); setShowModal(true); }}
+            className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-xl text-sm font-bold hover:bg-zinc-700 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Log Interaction
+          </button>
+        )}
       </div>
 
       {/* ── Timeline ── */}
