@@ -2201,7 +2201,10 @@ async function startServer() {
   });
 
   // ── Vite / Static ────────────────────────────────────────────
-  const isRenderRuntime = process.env.RENDER === 'true' || Boolean(process.env.RENDER_SERVICE_ID);
+  const isRenderRuntime =
+    process.env.RENDER === 'true' ||
+    Boolean(process.env.RENDER_SERVICE_ID) ||
+    process.cwd().includes('/opt/render/project');
   const isDev = process.env.NODE_ENV === 'development' && !isRenderRuntime;
   const distPath = path.join(process.cwd(), 'dist');
   const hasBuiltClient = fs.existsSync(path.join(distPath, 'index.html'));
