@@ -616,6 +616,18 @@ async function startServer() {
 
   app.get("/api/accounts/sample-csv", authenticate, isAdmin, async (req, res) => {
     try {
+      const customFields = await db.select({
+        fieldKey: fieldConfig.fieldKey,
+        fieldLabel: fieldConfig.fieldLabel,
+      })
+      .from(fieldConfig)
+      .where(and(
+        eq(fieldConfig.isActive, true),
+        eq(fieldConfig.isCustom, true),
+        eq(fieldConfig.section, 'accounts')
+      ))
+      .orderBy(fieldConfig.sortOrder);
+
       const headers = [
         "ID (Optional for update)",
         "Organization Name", "Status", "Category", "ARR", "MRR",
@@ -629,6 +641,7 @@ async function startServer() {
         "Champion Name", "Champion Email", "Champion Phone", "Champion Designation",
         "Billing Contact Name", "Billing Contact Email", "Billing Contact Phone", "Billing Contact Designation",
         "Technical Admin Name", "Technical Admin Email", "Technical Admin Phone", "Technical Admin Designation",
+        ...customFields.map((f) => `Custom: ${f.fieldLabel}`),
       ];
       const sampleRow = [
         "", "Acme Corp", "Live", "Gold", "120000", "10000",
@@ -641,6 +654,7 @@ async function startServer() {
         "Asha Shah", "asha@acme.com", "+91-9888888888", "Program Manager",
         "Nina Dsouza", "nina@acme.com", "+91-9777777777", "Controller",
         "Dev Menon", "dev@acme.com", "+91-9666666666", "IT Administrator",
+        ...customFields.map(() => ""),
       ];
       const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
       res.setHeader('Content-Type', 'text/csv');
@@ -654,6 +668,16 @@ async function startServer() {
   app.post("/api/accounts/bulk-upload", authenticate, isAdmin, async (req, res) => {
     const { data } = req.body;
     const allUsers = await db.select().from(users);
+    const customFields = await db.select({
+      fieldKey: fieldConfig.fieldKey,
+      fieldLabel: fieldConfig.fieldLabel,
+    })
+    .from(fieldConfig)
+    .where(and(
+      eq(fieldConfig.isActive, true),
+      eq(fieldConfig.isCustom, true),
+      eq(fieldConfig.section, 'accounts')
+    ));
     const results = { created: 0, updated: 0, errors: [] as string[], failedRows: [] as any[] };
 
     try {
@@ -664,6 +688,15 @@ async function startServer() {
             results.errors.push('Row skipped: Missing Organization Name');
             results.failedRows.push({ ...row, __error: 'Missing Organization Name' });
             continue;
+          }
+
+          const customData: Record<string, any> = {};
+          for (const f of customFields) {
+            const column = `Custom: ${f.fieldLabel}`;
+            const raw = row[column];
+            if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+              customData[f.fieldKey] = raw;
+            }
           }
 
           const accountData: any = {
@@ -686,7 +719,7 @@ async function startServer() {
             modulesNotAdopted:       row['Modules Not Adopted']       || null,
             modulesNotAdoptedReason: row['Modules Not Adopted Reason']|| null,
             notes:                   row['Notes']                     || null,
-            customData:              '{}',
+            customData:              JSON.stringify(customData),
             churnRisk:               false,
           };
 
@@ -1396,7 +1429,12 @@ async function startServer() {
           createdAt: new Date(),
         });
       } else {
-        const { accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData } = req.body;
+        const {
+          accountName, status, tier, arr, mrr, location, employees, billingCycle,
+          contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
+          renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
+          csmId, notes, dealType, customData,
+        } = req.body;
         let accountId = req.body.accountId;
         if (accountId) {
           const [account] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
@@ -1411,11 +1449,23 @@ async function startServer() {
           const [newAccount] = await db.insert(accounts).values({
             id: crypto.randomUUID(),
             name: accountName,
-            status: 'Kickoff Pending',
+            status: status || 'Kickoff Pending',
             tier: tier || 'Gold',
             arr: String(arr || 0),
             mrr: String(mrr || 0),
+            location: location || null,
+            employees: employees ? Number(employees) : null,
+            billingCycle: billingCycle || null,
+            contractSignedDate: contractSignedDate ? new Date(contractSignedDate) : null,
+            paymentReceivedDate: paymentReceivedDate ? new Date(paymentReceivedDate) : null,
+            subscriptionStartedOn: subscriptionStartedOn ? new Date(subscriptionStartedOn) : null,
+            anticipatedGoLiveDate: anticipatedGoLiveDate ? new Date(anticipatedGoLiveDate) : null,
             renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+            agreementDocUrl: agreementDocUrl || null,
+            phSalesContact: phSalesContact || null,
+            modulesPurchased: modulesPurchased || null,
+            modulesNotAdopted: modulesNotAdopted || null,
+            modulesNotAdoptedReason: modulesNotAdoptedReason || null,
             csmId: csmId || null,
             customData: JSON.stringify(customData || {}),
             createdAt: new Date(),
@@ -1479,7 +1529,10 @@ async function startServer() {
     try {
       const user = (req as any).user;
       const {
-        accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData,
+        accountName, status, tier, arr, mrr, location, employees, billingCycle,
+        contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
+        renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
+        csmId, notes, dealType, customData,
       } = req.body;
 
       let accountId = req.body.accountId;
@@ -1487,11 +1540,23 @@ async function startServer() {
         const [newAccount] = await db.insert(accounts).values({
           id: crypto.randomUUID(),
           name: accountName,
-          status: 'Kickoff Pending',
+          status: status || 'Kickoff Pending',
           tier: tier || 'Gold',
           arr: String(arr || 0),
           mrr: String(mrr || 0),
+          location: location || null,
+          employees: employees ? Number(employees) : null,
+          billingCycle: billingCycle || null,
+          contractSignedDate: contractSignedDate ? new Date(contractSignedDate) : null,
+          paymentReceivedDate: paymentReceivedDate ? new Date(paymentReceivedDate) : null,
+          subscriptionStartedOn: subscriptionStartedOn ? new Date(subscriptionStartedOn) : null,
+          anticipatedGoLiveDate: anticipatedGoLiveDate ? new Date(anticipatedGoLiveDate) : null,
           renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          agreementDocUrl: agreementDocUrl || null,
+          phSalesContact: phSalesContact || null,
+          modulesPurchased: modulesPurchased || null,
+          modulesNotAdopted: modulesNotAdopted || null,
+          modulesNotAdoptedReason: modulesNotAdoptedReason || null,
           csmId: csmId || null,
           customData: JSON.stringify(customData || {}),
           createdAt: new Date(),
@@ -1620,6 +1685,7 @@ async function startServer() {
   app.get("/api/tasks", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
+      const { priority, accountId, status } = req.query as Record<string, string | undefined>;
       await runAutomationSweepForUser(user.id, user.role);
 
       const rows = user.role === 'admin'
@@ -1663,7 +1729,13 @@ async function startServer() {
           .where(or(eq(tasks.assignedTo, user.id), eq(accounts.csmId, user.id)))
           .orderBy(desc(tasks.createdAt));
 
-      res.json(rows);
+      const filtered = rows.filter((task: any) => {
+        if (priority && task.priority !== priority) return false;
+        if (accountId && task.accountId !== accountId) return false;
+        if (status && task.status !== status) return false;
+        return true;
+      });
+      res.json(filtered);
     } catch (err) {
       console.error("Error fetching tasks:", err);
       res.status(500).json({ error: "Failed to fetch tasks" });
@@ -1708,6 +1780,30 @@ async function startServer() {
     } catch (err) {
       console.error("Error updating task:", err);
       res.status(500).json({ error: "Failed to update task" });
+    }
+  });
+
+  app.post("/api/tasks/:id/archive", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const [task] = await db.select().from(tasks).where(eq(tasks.id, req.params.id)).limit(1);
+      if (!task) return res.status(404).json({ error: "Task not found" });
+      if (task.status !== 'Completed') {
+        return res.status(400).json({ error: "Only completed tasks can be archived" });
+      }
+
+      if (user.role !== 'admin') {
+        const canAccess = task.assignedTo === user.id || task.createdBy === user.id;
+        if (!canAccess) return res.status(403).json({ error: "Forbidden" });
+      }
+
+      await db.update(tasks)
+        .set({ status: 'Archived', updatedAt: new Date() })
+        .where(eq(tasks.id, req.params.id));
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error archiving task:", err);
+      res.status(500).json({ error: "Failed to archive task" });
     }
   });
 
