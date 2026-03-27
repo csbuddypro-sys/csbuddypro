@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Eye, EyeOff, Lock, CheckCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -16,7 +16,7 @@ export default function ChangePassword() {
   const [error, setError]               = useState('');
   const [success, setSuccess]           = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
 
