@@ -6,6 +6,9 @@ export default function CustomerPortal() {
   const [password, setPassword] = useState('');
   const [data, setData] = useState<any>(null);
   const [ticket, setTicket] = useState({ title: '', description: '', ticketType: 'issue', priority: 'Medium' });
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
 
   const load = async () => {
     const res = await fetch('/api/portal/me');
@@ -49,6 +52,19 @@ export default function CustomerPortal() {
     );
   }
 
+  const allTickets = data?.tickets || [];
+  const filteredTickets = allTickets.filter((t: any) => {
+    const search = ticketSearch.trim().toLowerCase();
+    const matchesSearch = !search
+      || String(t.title || '').toLowerCase().includes(search)
+      || String(t.description || '').toLowerCase().includes(search);
+    const matchesStatus = statusFilter === 'all' || t.status === statusFilter;
+    const matchesType = typeFilter === 'all' || t.ticketType === typeFilter;
+    return matchesSearch && matchesStatus && matchesType;
+  });
+
+  const statusOptions = Array.from(new Set(allTickets.map((t: any) => t.status).filter(Boolean)));
+
   return (
     <div className="max-w-5xl mx-auto p-6 space-y-6">
       <h1 className="text-3xl font-bold text-zinc-900">Welcome, {data?.user?.name}</h1>
@@ -78,10 +94,33 @@ export default function CustomerPortal() {
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-5">
         <h2 className="font-bold mb-2">Ticket Status</h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+          <input
+            value={ticketSearch}
+            onChange={(e) => setTicketSearch(e.target.value)}
+            placeholder="Search tickets"
+            className="px-4 py-2 border border-zinc-200 rounded-lg"
+          />
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg">
+            <option value="all">All statuses</option>
+            {statusOptions.map((status: string) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
+          </select>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg">
+            <option value="all">All types</option>
+            <option value="issue">Issue</option>
+            <option value="task">Task</option>
+            <option value="feature_request">Feature Request</option>
+          </select>
+        </div>
         <div className="space-y-2">
-          {(data?.tickets || []).map((t: any) => (
+          {filteredTickets.map((t: any) => (
             <div key={t.id} className="text-sm text-zinc-700">{t.title} • {t.ticketType} • {t.priority} • {t.status}</div>
           ))}
+          {filteredTickets.length === 0 && (
+            <p className="text-sm text-zinc-500">No tickets match your filters.</p>
+          )}
         </div>
       </div>
 

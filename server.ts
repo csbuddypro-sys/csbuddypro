@@ -1627,8 +1627,13 @@ async function startServer() {
         accountName, status, tier, arr, mrr, location, employees, billingCycle,
         contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
         renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
-        csmId, notes, dealType, customData,
+        csmId, suggestedCsmId, notes, dealType, customData,
       } = req.body;
+
+      // Backward compatibility:
+      // - `csmId` may still be sent by older clients.
+      // - `suggestedCsmId` is the new field and is only used as a recommendation for handoff metadata.
+      const recommendedCsmId = suggestedCsmId || csmId || null;
 
       let accountId = req.body.accountId;
       if (!accountId) {
@@ -1652,7 +1657,8 @@ async function startServer() {
           modulesPurchased: modulesPurchased || null,
           modulesNotAdopted: modulesNotAdopted || null,
           modulesNotAdoptedReason: modulesNotAdoptedReason || null,
-          csmId: csmId || null,
+          // Sales handoff should not directly assign the account owner.
+          csmId: null,
           customData: JSON.stringify(customData || {}),
           createdAt: new Date(),
         }).returning();
@@ -1664,7 +1670,7 @@ async function startServer() {
         id: crypto.randomUUID(),
         accountId,
         accountName,
-        handoffOwnerId: csmId || null,
+        handoffOwnerId: recommendedCsmId,
         dealType: dealType || 'new',
         contractValue: String(arr || 0),
         notes: notes || null,

@@ -22,7 +22,7 @@ export default function SalesHandoffForm() {
     modulesPurchased: '',
     modulesNotAdopted: '',
     modulesNotAdoptedReason: '',
-    csmId: '',
+    suggestedCsmId: '',
     notes: '',
     dealType: 'new',
     customData: {},
@@ -100,8 +100,8 @@ export default function SalesHandoffForm() {
         <input value={form.modulesPurchased} onChange={(e) => setForm({ ...form, modulesPurchased: e.target.value })} placeholder="Modules Purchased" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         <input value={form.modulesNotAdopted} onChange={(e) => setForm({ ...form, modulesNotAdopted: e.target.value })} placeholder="Modules Not Adopted" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         <input value={form.modulesNotAdoptedReason} onChange={(e) => setForm({ ...form, modulesNotAdoptedReason: e.target.value })} placeholder="Modules Not Adopted Reason" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-        <select value={form.csmId} onChange={(e) => setForm({ ...form, csmId: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg">
-          <option value="">Assign CSM</option>
+        <select value={form.suggestedCsmId} onChange={(e) => setForm({ ...form, suggestedCsmId: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg">
+          <option value="">Suggest CSM (Admin will assign)</option>
           {csms.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
         <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Handoff notes" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
