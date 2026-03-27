@@ -14,6 +14,7 @@ import jwt from "jsonwebtoken";
 import { recalculateHealthScores } from "./src/services/healthService";
 
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
+const HOST = process.env.HOST || "0.0.0.0";
 
 async function startServer() {
   const app = express();
