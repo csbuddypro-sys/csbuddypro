@@ -18,7 +18,7 @@ const HOST = process.env.HOST || "0.0.0.0";
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = Number(process.env.PORT) || 10000;
 
   app.use(express.json());
   app.use(cookieParser());
@@ -2202,15 +2202,26 @@ async function startServer() {
   });
 
   // ── Vite / Static ────────────────────────────────────────────
-  const isDev = process.env.NODE_ENV === 'development';
+  const isRenderRuntime =
+    process.env.RENDER === 'true' ||
+    Boolean(process.env.RENDER_SERVICE_ID) ||
+    process.cwd().includes('/opt/render/project');
+  const isDev = process.env.NODE_ENV === 'development' && !isRenderRuntime;
   const distPath = path.join(process.cwd(), 'dist');
   const hasBuiltClient = fs.existsSync(path.join(distPath, 'index.html'));
 
-  if (!isDev && hasBuiltClient) {
-    app.use(express.static(path.join(process.cwd(), 'dist')));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(process.cwd(), 'dist', 'index.html'));
-    });
+  if (!isDev) {
+    if (!hasBuiltClient) {
+      console.error("Production runtime detected but dist/index.html is missing. Run `npm run build` before starting the server.");
+      app.get('*', (_req, res) => {
+        res.status(500).send('Server misconfigured: build artifacts are missing.');
+      });
+    } else {
+      app.use(express.static(path.join(process.cwd(), 'dist')));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(process.cwd(), 'dist', 'index.html'));
+      });
+    }
   } else {
     const vite = await createViteServer({
       server: { middlewareMode: true },
