@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, 
   Filter, 
@@ -24,16 +24,24 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
   const [configLoading, setConfigLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [tierFilter, setTierFilter] = useState('all');
+  const [sortKey, setSortKey] = useState<'name' | 'health' | 'arr' | 'renewalDate'>('name');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [openMenuAccountId, setOpenMenuAccountId] = useState<string | number | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const normalizeFields = (configData: any[]) => {
+    const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive && f.fieldKey && f.fieldLabel);
+    return visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS;
+  };
 
   useEffect(() => {
     fetch('/api/field-config')
       .then(res => res.json())
       .then(configData => {
         if (Array.isArray(configData)) {
-          const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive);
-          setFieldConfig(visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS);
+          setFieldConfig(normalizeFields(configData));
         } else {
           setFieldConfig(DEFAULT_TABLE_FIELDS);
         }
@@ -56,6 +64,46 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const statusOptions = useMemo(
+    () => [...new Set(accounts.map((account) => account.status).filter(Boolean))],
+    [accounts]
+  );
+  const tierOptions = useMemo(
+    () => [...new Set(accounts.map((account) => account.tier).filter(Boolean))],
+    [accounts]
+  );
+
+  const filteredAccounts = useMemo(() => {
+    const searchText = search.toLowerCase().trim();
+    const filtered = accounts.filter((acc) => {
+      const matchesSearch =
+        !searchText ||
+        acc.name?.toLowerCase().includes(searchText) ||
+        acc.csmName?.toLowerCase().includes(searchText) ||
+        acc.tier?.toLowerCase().includes(searchText);
+      const matchesStatus = statusFilter === 'all' || acc.status === statusFilter;
+      const matchesTier = tierFilter === 'all' || acc.tier === tierFilter;
+      return matchesSearch && matchesStatus && matchesTier;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      const direction = sortDirection === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'health':
+          return ((Number(a.health) || 0) - (Number(b.health) || 0)) * direction;
+        case 'arr':
+          return ((Number(a.arr) || 0) - (Number(b.arr) || 0)) * direction;
+        case 'renewalDate':
+          return ((new Date(a.renewalDate || 0).getTime()) - (new Date(b.renewalDate || 0).getTime())) * direction;
+        case 'name':
+        default:
+          return (a.name || '').localeCompare(b.name || '') * direction;
+      }
+    });
+
+    return sorted;
+  }, [accounts, search, statusFilter, tierFilter, sortKey, sortDirection]);
 
   const getHealthIcon = (score: number) => {
     if (score >= 80) return <ShieldCheck className="w-4 h-4 text-primary" />;
@@ -151,14 +199,45 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
           />
         </div>
         <div className="flex items-center gap-3">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+          <div className="flex items-center gap-2 px-3 py-2 bg-white border border-zinc-200 rounded-lg text-sm">
             <Filter className="w-4 h-4" />
-            Filters
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="bg-transparent outline-none text-zinc-700"
+            >
+              <option value="all">All Statuses</option>
+              {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+            <select
+              value={tierFilter}
+              onChange={(e) => setTierFilter(e.target.value)}
+              className="bg-transparent outline-none text-zinc-700"
+            >
+              <option value="all">All Tiers</option>
+              {tierOptions.map((tier) => <option key={tier} value={tier}>{tier}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-2 bg-white border border-zinc-200 rounded-lg text-sm">
             <ArrowUpDown className="w-4 h-4" />
-            Sort
-          </button>
+            <select
+              value={sortKey}
+              onChange={(e) => setSortKey(e.target.value as 'name' | 'health' | 'arr' | 'renewalDate')}
+              className="bg-transparent outline-none text-zinc-700"
+            >
+              <option value="name">Name</option>
+              <option value="health">Health</option>
+              <option value="arr">ARR</option>
+              <option value="renewalDate">Renewal Date</option>
+            </select>
+            <button
+              className="text-xs font-semibold text-zinc-600 hover:text-zinc-900"
+              onClick={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}
+              title="Toggle sort direction"
+            >
+              {sortDirection === 'asc' ? 'Asc' : 'Desc'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -176,11 +255,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
-              {accounts.filter(acc => 
-                acc.name.toLowerCase().includes(search.toLowerCase()) ||
-                acc.csmName?.toLowerCase().includes(search.toLowerCase()) ||
-                acc.tier?.toLowerCase().includes(search.toLowerCase())
-              ).map((account) => (
+              {filteredAccounts.map((account) => (
                 <tr key={account.id} className="hover:bg-zinc-50 transition-colors group">
                   {fieldConfig.map(field => (
                     <td key={field.id} className="px-6 py-4 text-zinc-800">
@@ -238,7 +313,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
       </div>
 
       <div className="p-6 border-t border-zinc-100 flex items-center justify-between text-sm text-zinc-500">
-        <p>Showing {accounts.length} accounts</p>
+        <p>Showing {filteredAccounts.length} of {accounts.length} accounts</p>
         <div className="flex gap-2">
           <button className="px-3 py-1 border border-zinc-200 rounded hover:bg-zinc-50 transition-colors disabled:opacity-50" disabled>Previous</button>
           <button className="px-3 py-1 border border-zinc-200 rounded hover:bg-zinc-50 transition-colors">Next</button>

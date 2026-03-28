@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import Papa from 'papaparse';
-import { Download, Upload, Search } from 'lucide-react';
+import { Download, Upload, Search, Filter, ArrowUpDown } from 'lucide-react';
 
 export default function Contacts() {
   const [contacts, setContacts] = useState<any[]>([]);
   const [personas, setPersonas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [accountFilter, setAccountFilter] = useState('all');
+  const [sortKey, setSortKey] = useState<'name' | 'accountName' | 'contactType' | 'updatedAt'>('updatedAt');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
 
   const fetchContacts = async () => {
     setLoading(true);
@@ -26,13 +30,39 @@ export default function Contacts() {
       .then(d => { if (Array.isArray(d)) setPersonas(d); });
   }, []);
 
+  const roleOptions = useMemo(
+    () => [...new Set(contacts.map((contact) => contact.contactType).filter(Boolean))],
+    [contacts]
+  );
+  const accountOptions = useMemo(
+    () => [...new Set(contacts.map((contact) => contact.accountName).filter(Boolean))],
+    [contacts]
+  );
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter((c) =>
-      `${c.name} ${c.email || ''} ${c.accountName || ''} ${c.contactType || ''}`.toLowerCase().includes(q)
-    );
-  }, [contacts, query]);
+    const filteredContacts = contacts.filter((c) => {
+      const matchesSearch = !q || `${c.name} ${c.email || ''} ${c.accountName || ''} ${c.contactType || ''}`.toLowerCase().includes(q);
+      const matchesRole = roleFilter === 'all' || c.contactType === roleFilter;
+      const matchesAccount = accountFilter === 'all' || c.accountName === accountFilter;
+      return matchesSearch && matchesRole && matchesAccount;
+    });
+
+    return [...filteredContacts].sort((a, b) => {
+      const direction = sortDirection === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'name':
+          return (a.name || '').localeCompare(b.name || '') * direction;
+        case 'accountName':
+          return (a.accountName || '').localeCompare(b.accountName || '') * direction;
+        case 'contactType':
+          return (a.contactType || '').localeCompare(b.contactType || '') * direction;
+        case 'updatedAt':
+        default:
+          return ((new Date(a.updatedAt || 0).getTime()) - (new Date(b.updatedAt || 0).getTime())) * direction;
+      }
+    });
+  }, [contacts, query, roleFilter, accountFilter, sortKey, sortDirection]);
 
   const downloadSample = () => window.open('/api/contacts/sample-csv', '_blank');
 
@@ -114,8 +144,8 @@ export default function Contacts() {
       </div>
 
       <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-zinc-100">
-          <div className="relative max-w-md">
+        <div className="p-5 border-b border-zinc-100 flex flex-col md:flex-row md:items-center gap-3 md:justify-between">
+          <div className="relative max-w-md w-full">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
             <input
               value={query}
@@ -123,6 +153,31 @@ export default function Contacts() {
               placeholder="Search contacts..."
               className="w-full pl-10 pr-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm"
             />
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 px-3 py-2 bg-white border border-zinc-200 rounded-lg text-sm">
+              <Filter className="w-4 h-4 text-zinc-500" />
+              <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="bg-transparent outline-none text-zinc-700">
+                <option value="all">All Roles</option>
+                {roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}
+              </select>
+              <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="bg-transparent outline-none text-zinc-700">
+                <option value="all">All Accounts</option>
+                {accountOptions.map((account) => <option key={account} value={account}>{account}</option>)}
+              </select>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-2 bg-white border border-zinc-200 rounded-lg text-sm">
+              <ArrowUpDown className="w-4 h-4 text-zinc-500" />
+              <select value={sortKey} onChange={(e) => setSortKey(e.target.value as 'name' | 'accountName' | 'contactType' | 'updatedAt')} className="bg-transparent outline-none text-zinc-700">
+                <option value="updatedAt">Updated</option>
+                <option value="name">Name</option>
+                <option value="accountName">Account</option>
+                <option value="contactType">Role</option>
+              </select>
+              <button className="text-xs font-semibold text-zinc-600 hover:text-zinc-900" onClick={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}>
+                {sortDirection === 'asc' ? 'Asc' : 'Desc'}
+              </button>
+            </div>
           </div>
         </div>
         <div className="overflow-x-auto">
