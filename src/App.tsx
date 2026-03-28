@@ -27,6 +27,7 @@ import PersonaSetup from './pages/PersonaSetup';
 import PlaybookSetup from './pages/PlaybookSetup';
 import PortalAdmin from './pages/PortalAdmin';
 import CustomerPortal from './pages/CustomerPortal';
+import Tickets from './pages/Tickets';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -95,6 +96,7 @@ export default function App() {
                 <Route path="/goals" element={<Goals />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/tasks" element={<Tasks />} />
+                <Route path="/tickets" element={<Tickets />} />
                 <Route path="/change-password" element={<ChangePassword />} />
 
                 {/* Admin Routes */}

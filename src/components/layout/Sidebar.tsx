@@ -21,7 +21,8 @@ import {
   FilePlus2,
   MessageSquarePlus,
   UsersRound,
-  Workflow
+  Workflow,
+  Ticket
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -40,6 +41,7 @@ const navItems = [
   { icon: Target, label: 'Goals', path: '/goals' },
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
   { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
+  { icon: Ticket, label: 'Tickets', path: '/tickets' },
 ];
 
 const adminItems = [

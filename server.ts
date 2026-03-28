@@ -9,7 +9,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
   portalUsers, supportTickets, portalQuickLinks } from './src/db/schema';
-import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { recalculateHealthScores } from "./src/services/healthService";
@@ -421,6 +421,226 @@ async function startServer() {
       res.json(row);
     } catch (err) {
       res.status(500).json({ error: "Failed to create ticket" });
+    }
+  });
+
+  // ── Internal Ticket Management (Admin + CSM) ───────────────
+  app.get("/api/support-tickets", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const search = String(req.query.search || '').trim();
+      const status = String(req.query.status || '').trim();
+      const priority = String(req.query.priority || '').trim();
+      const ticketType = String(req.query.ticketType || '').trim();
+
+      let scopedAccountIds: string[] = [];
+      if (user.role !== 'admin') {
+        const assignedRows = await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+        const legacyRows = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.csmId, user.id));
+        scopedAccountIds = Array.from(new Set([
+          ...assignedRows.map(r => r.accountId),
+          ...legacyRows.map(r => r.id),
+        ]));
+        if (scopedAccountIds.length === 0) return res.json([]);
+      }
+
+      const whereClauses: any[] = [];
+      if (user.role !== 'admin') whereClauses.push(inArray(supportTickets.accountId, scopedAccountIds));
+      if (status && status !== 'all') whereClauses.push(eq(supportTickets.status, status));
+      if (priority && priority !== 'all') whereClauses.push(eq(supportTickets.priority, priority));
+      if (ticketType && ticketType !== 'all') whereClauses.push(eq(supportTickets.ticketType, ticketType));
+      if (search) {
+        whereClauses.push(or(
+          ilike(supportTickets.title, `%${search}%`),
+          ilike(supportTickets.description, `%${search}%`),
+          ilike(accounts.name, `%${search}%`),
+        ));
+      }
+
+      const rows = await db.select({
+        id: supportTickets.id,
+        accountId: supportTickets.accountId,
+        accountName: accounts.name,
+        portalUserId: supportTickets.portalUserId,
+        portalUserName: portalUsers.name,
+        portalUserEmail: portalUsers.email,
+        title: supportTickets.title,
+        description: supportTickets.description,
+        ticketType: supportTickets.ticketType,
+        priority: supportTickets.priority,
+        status: supportTickets.status,
+        createdAt: supportTickets.createdAt,
+        updatedAt: supportTickets.updatedAt,
+      })
+      .from(supportTickets)
+      .leftJoin(accounts, eq(supportTickets.accountId, accounts.id))
+      .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
+      .where(whereClauses.length > 0 ? and(...whereClauses) : undefined)
+      .orderBy(desc(supportTickets.createdAt));
+
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching support tickets:", err);
+      res.status(500).json({ error: "Failed to fetch support tickets" });
+    }
+  });
+
+  app.patch("/api/support-tickets/:id", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const ticketId = req.params.id;
+      const allowedStatuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
+      const allowedPriorities = ['Low', 'Medium', 'High', 'Urgent'];
+      const nextStatus = req.body?.status;
+      const nextPriority = req.body?.priority;
+
+      if (!nextStatus && !nextPriority) {
+        return res.status(400).json({ error: "At least one field (status or priority) is required" });
+      }
+      if (nextStatus && !allowedStatuses.includes(nextStatus)) {
+        return res.status(400).json({ error: "Invalid status value" });
+      }
+      if (nextPriority && !allowedPriorities.includes(nextPriority)) {
+        return res.status(400).json({ error: "Invalid priority value" });
+      }
+
+      const [existingTicket] = await db.select().from(supportTickets).where(eq(supportTickets.id, ticketId));
+      if (!existingTicket) return res.status(404).json({ error: "Ticket not found" });
+
+      if (user.role !== 'admin') {
+        const scopedAssignment = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, existingTicket.accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true),
+          ))
+          .limit(1);
+        const [legacyAccount] = await db.select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, existingTicket.accountId), eq(accounts.csmId, user.id)))
+          .limit(1);
+        if (scopedAssignment.length === 0 && !legacyAccount) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+      }
+
+      const [updated] = await db.update(supportTickets)
+        .set({
+          status: nextStatus || existingTicket.status,
+          priority: nextPriority || existingTicket.priority,
+          updatedAt: new Date(),
+        })
+        .where(eq(supportTickets.id, ticketId))
+        .returning();
+
+      res.json(updated);
+    } catch (err) {
+      console.error("Error updating support ticket:", err);
+      res.status(500).json({ error: "Failed to update support ticket" });
+    }
+  });
+
+  app.get("/api/support-ticket-options", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      let scopedAccountIds: string[] = [];
+      if (user.role !== 'admin') {
+        const assignedRows = await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+        const legacyRows = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.csmId, user.id));
+        scopedAccountIds = Array.from(new Set([
+          ...assignedRows.map(r => r.accountId),
+          ...legacyRows.map(r => r.id),
+        ]));
+        if (scopedAccountIds.length === 0) return res.json({ accounts: [], portalUsers: [] });
+      }
+
+      const accountRows = user.role === 'admin'
+        ? await db.select({ id: accounts.id, name: accounts.name }).from(accounts).orderBy(accounts.name)
+        : await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(inArray(accounts.id, scopedAccountIds)).orderBy(accounts.name);
+
+      const portalRows = user.role === 'admin'
+        ? await db.select({
+            id: portalUsers.id,
+            accountId: portalUsers.accountId,
+            name: portalUsers.name,
+            email: portalUsers.email,
+            isActive: portalUsers.isActive,
+          }).from(portalUsers).orderBy(portalUsers.name)
+        : await db.select({
+            id: portalUsers.id,
+            accountId: portalUsers.accountId,
+            name: portalUsers.name,
+            email: portalUsers.email,
+            isActive: portalUsers.isActive,
+          }).from(portalUsers).where(inArray(portalUsers.accountId, scopedAccountIds)).orderBy(portalUsers.name);
+
+      res.json({
+        accounts: accountRows,
+        portalUsers: portalRows.filter(u => u.isActive),
+      });
+    } catch (err) {
+      console.error("Error fetching support ticket options:", err);
+      res.status(500).json({ error: "Failed to fetch support ticket options" });
+    }
+  });
+
+  app.post("/api/support-tickets", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, portalUserId, title, description, ticketType, priority, status } = req.body || {};
+      if (!accountId || !portalUserId || !title) {
+        return res.status(400).json({ error: "accountId, portalUserId, and title are required" });
+      }
+
+      if (user.role !== 'admin') {
+        const scopedAssignment = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true),
+          ))
+          .limit(1);
+        const [legacyAccount] = await db.select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, accountId), eq(accounts.csmId, user.id)))
+          .limit(1);
+        if (scopedAssignment.length === 0 && !legacyAccount) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+      }
+
+      const [portalUser] = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
+        .from(portalUsers)
+        .where(eq(portalUsers.id, portalUserId))
+        .limit(1);
+      if (!portalUser) return res.status(400).json({ error: "Invalid portal user" });
+      if (portalUser.accountId !== accountId) {
+        return res.status(400).json({ error: "Portal user does not belong to selected account" });
+      }
+
+      const [row] = await db.insert(supportTickets).values({
+        id: crypto.randomUUID(),
+        accountId,
+        portalUserId,
+        title,
+        description: description || null,
+        ticketType: ticketType || 'issue',
+        priority: priority || 'Medium',
+        status: status || 'Open',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+
+      res.json(row);
+    } catch (err) {
+      console.error("Error creating internal support ticket:", err);
+      res.status(500).json({ error: "Failed to create support ticket" });
     }
   });
 
@@ -2161,12 +2381,48 @@ async function startServer() {
           name: a.name, arr: `$${(Number(a.arr || 0) / 1000).toFixed(0)}k`,
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
+
+      const scopedAccountIds = myAccounts.map(a => a.id);
+      const scopedChurn = scopedAccountIds.length === 0
+        ? []
+        : await db.select({
+            churnDate: churnRecords.churnDate,
+          })
+          .from(churnRecords)
+          .where(inArray(churnRecords.accountId, scopedAccountIds));
+
+      const quarterBuckets: Record<string, number> = {};
+      for (const item of scopedChurn) {
+        if (!item.churnDate) continue;
+        const d = new Date(item.churnDate);
+        const q = Math.floor(d.getUTCMonth() / 3) + 1;
+        const key = `${d.getUTCFullYear()}-Q${q}`;
+        quarterBuckets[key] = (quarterBuckets[key] || 0) + 1;
+      }
+      const parseQuarter = (key: string) => {
+        const [yearStr, quarterStr] = key.split('-Q');
+        return { year: Number(yearStr), quarter: Number(quarterStr) };
+      };
+      const churnTrend = Object.entries(quarterBuckets)
+        .sort(([a], [b]) => {
+          const pa = parseQuarter(a);
+          const pb = parseQuarter(b);
+          if (pa.year !== pb.year) return pa.year - pb.year;
+          return pa.quarter - pb.quarter;
+        })
+        .slice(-6)
+        .map(([key, count]) => {
+          const parsed = parseQuarter(key);
+          return { quarter: `Q${parsed.quarter} ${parsed.year}`, churn: count };
+        });
+
       res.json({
         totalAccounts: myAccounts.length,
         totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
         avgHealth: `${avgHealth}%`,
         healthData,
         atRisk,
+        churnTrend,
         automatedTasks,
         notifications: unreadNotifications,
       });
