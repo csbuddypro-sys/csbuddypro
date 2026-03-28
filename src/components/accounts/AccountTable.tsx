@@ -11,6 +11,15 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+const DEFAULT_TABLE_FIELDS = [
+  { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
+  { id: 'default-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'select' },
+  { id: 'default-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
+  { id: 'default-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'currency' },
+  { id: 'default-csmName', fieldKey: 'csmName', fieldLabel: 'CSM', fieldType: 'text' },
+  { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
+];
+
 export default function AccountTable({ accounts, loading }: { accounts: any[], loading: boolean }) {
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
   const [configLoading, setConfigLoading] = useState(true);
@@ -21,12 +30,16 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
       .then(res => res.json())
       .then(configData => {
         if (Array.isArray(configData)) {
-          setFieldConfig(configData.filter((f: any) => f.showInTable && f.isActive));
+          const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive);
+          setFieldConfig(visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS);
+        } else {
+          setFieldConfig(DEFAULT_TABLE_FIELDS);
         }
         setConfigLoading(false);
       })
       .catch(err => {
         console.error('Error fetching field config:', err);
+        setFieldConfig(DEFAULT_TABLE_FIELDS);
         setConfigLoading(false);
       });
   }, []);
