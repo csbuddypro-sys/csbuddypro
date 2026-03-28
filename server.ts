@@ -1658,13 +1658,28 @@ async function startServer() {
   app.post("/api/playbook-config", authenticate, isAdmin, async (req, res) => {
     try {
       const { configs } = req.body;
+      const allowedTiers = ['Bronze', 'Silver', 'Gold', 'Platinum'];
+      const allowedTaskPriority = ['Low', 'Medium', 'High'];
+      const allowedSeverity = ['info', 'warning', 'critical'];
+
       for (const cfg of configs || []) {
+        if (!allowedTiers.includes(cfg.accountTier)) {
+          return res.status(400).json({ error: `Invalid tier: ${cfg.accountTier}` });
+        }
+        if (!allowedTaskPriority.includes(cfg.taskPriority)) {
+          return res.status(400).json({ error: `Invalid task priority for ${cfg.accountTier}` });
+        }
+        if (!allowedSeverity.includes(cfg.notificationSeverity)) {
+          return res.status(400).json({ error: `Invalid notification severity for ${cfg.accountTier}` });
+        }
+        const safeSlaDays = Math.min(30, Math.max(1, Number(cfg.slaDays || 7)));
+
         const existing = await db.select().from(playbookConfig).where(eq(playbookConfig.accountTier, cfg.accountTier)).limit(1);
         if (existing.length > 0) {
           await db.update(playbookConfig).set({
             taskPriority: cfg.taskPriority,
             notificationSeverity: cfg.notificationSeverity,
-            slaDays: Number(cfg.slaDays || 7),
+            slaDays: safeSlaDays,
             updatedAt: new Date(),
           }).where(eq(playbookConfig.id, existing[0].id));
         } else {
@@ -1673,7 +1688,7 @@ async function startServer() {
             accountTier: cfg.accountTier,
             taskPriority: cfg.taskPriority || 'Medium',
             notificationSeverity: cfg.notificationSeverity || 'warning',
-            slaDays: Number(cfg.slaDays || 7),
+            slaDays: safeSlaDays,
             createdAt: new Date(),
             updatedAt: new Date(),
           });
@@ -1687,7 +1702,14 @@ async function startServer() {
 
   app.get("/api/forms/config/:formType", authenticate, async (req, res) => {
     try {
-      const section = req.params.formType === 'sales-handoff' ? 'form_sales_handoff' : 'form_customer_feedback';
+      const sectionMap: Record<string, string> = {
+        'sales-handoff': 'form_sales_handoff',
+        'customer-feedback': 'form_customer_feedback',
+        'onboarding-feedback': 'form_onboarding_feedback',
+        'support-feedback': 'form_support_feedback',
+        'relationship-feedback': 'form_relationship_feedback',
+      };
+      const section = sectionMap[req.params.formType] || 'form_customer_feedback';
       const fields = await db.select().from(fieldConfig)
         .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
         .orderBy(fieldConfig.sortOrder);
@@ -1700,7 +1722,7 @@ async function startServer() {
   app.post("/api/forms/share", authenticate, async (req, res) => {
     try {
       const { formType, expiresInDays } = req.body;
-      if (!['sales-handoff', 'customer-feedback'].includes(formType)) {
+      if (!['sales-handoff', 'customer-feedback', 'onboarding-feedback', 'support-feedback', 'relationship-feedback'].includes(formType)) {
         return res.status(400).json({ error: "Invalid form type" });
       }
       const token = crypto.randomUUID();
@@ -1731,7 +1753,14 @@ async function startServer() {
       const [link] = await db.select().from(publicFormLinks).where(eq(publicFormLinks.token, req.params.token));
       if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
       if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
-      const section = link.formType === 'sales-handoff' ? 'form_sales_handoff' : 'form_customer_feedback';
+      const sectionMap: Record<string, string> = {
+        'sales-handoff': 'form_sales_handoff',
+        'customer-feedback': 'form_customer_feedback',
+        'onboarding-feedback': 'form_onboarding_feedback',
+        'support-feedback': 'form_support_feedback',
+        'relationship-feedback': 'form_relationship_feedback',
+      };
+      const section = sectionMap[link.formType] || 'form_customer_feedback';
       const fields = await db.select().from(fieldConfig)
         .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
         .orderBy(fieldConfig.sortOrder);
@@ -1747,7 +1776,7 @@ async function startServer() {
       if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
       if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
 
-      if (link.formType === 'customer-feedback') {
+      if (['customer-feedback', 'onboarding-feedback', 'support-feedback', 'relationship-feedback'].includes(link.formType)) {
         const { accountId, csat, nps, feedback, customData } = req.body;
         if (!accountId) {
           return res.status(400).json({ error: "accountId is required for customer feedback" });
@@ -1762,7 +1791,7 @@ async function startServer() {
           csat: csat ? Number(csat) : null,
           nps: nps ? Number(nps) : null,
           feedback: feedback || null,
-          customData: JSON.stringify(customData || {}),
+          customData: JSON.stringify({ ...(customData || {}), formType: link.formType, ...req.body }),
           submittedBy: null,
           createdAt: new Date(),
         });
@@ -2028,6 +2057,61 @@ async function startServer() {
       res.json(rows);
     } catch {
       res.status(500).json({ error: "Failed to fetch customer feedback submissions" });
+    }
+  });
+
+  app.get("/api/forms/submissions/stage-feedback/:formType", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const formType = req.params.formType;
+      const valid = ['onboarding-feedback', 'support-feedback', 'relationship-feedback'];
+      if (!valid.includes(formType)) return res.status(400).json({ error: "Invalid form type" });
+
+      const scopedAccountIds = user.role === 'admin'
+        ? null
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: customerFeedback.id,
+            accountId: customerFeedback.accountId,
+            accountName: accounts.name,
+            csat: customerFeedback.csat,
+            nps: customerFeedback.nps,
+            feedback: customerFeedback.feedback,
+            customData: customerFeedback.customData,
+            createdAt: customerFeedback.createdAt,
+          })
+          .from(customerFeedback)
+          .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+          .where(ilike(customerFeedback.customData, `%"formType":"${formType}"%`))
+          .orderBy(desc(customerFeedback.createdAt))
+        : (scopedAccountIds && scopedAccountIds.length > 0
+            ? await db.select({
+                id: customerFeedback.id,
+                accountId: customerFeedback.accountId,
+                accountName: accounts.name,
+                csat: customerFeedback.csat,
+                nps: customerFeedback.nps,
+                feedback: customerFeedback.feedback,
+                customData: customerFeedback.customData,
+                createdAt: customerFeedback.createdAt,
+              })
+              .from(customerFeedback)
+              .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+              .where(and(
+                inArray(customerFeedback.accountId, scopedAccountIds),
+                ilike(customerFeedback.customData, `%"formType":"${formType}"%`)
+              ))
+              .orderBy(desc(customerFeedback.createdAt))
+            : []);
+
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch stage feedback submissions" });
     }
   });
 
@@ -2424,14 +2508,44 @@ async function startServer() {
 
       const now = new Date();
       const dayMs = 1000 * 60 * 60 * 24;
+      const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
       const baseCandidates = scopedAccounts.map((a) => {
         const renewalDays = a.renewalDate ? Math.ceil((new Date(a.renewalDate).getTime() - now.getTime()) / dayMs) : null;
         const nps = latestNpsByAccount.get(a.id);
+        const interactionText = (latestInteractionByAccount.get(a.id) || '').toLowerCase();
+        const notesText = String(a.notes || '').toLowerCase();
         let score = 0;
         score += Math.max(0, 100 - Number(a.health || 0));
         if (a.churnRisk) score += 25;
         if (renewalDays !== null && renewalDays <= 60) score += 20;
         if (nps !== undefined && nps <= 6) score += 20;
+
+        const churnProbability = clamp(
+          (100 - Number(a.health || 0))
+          + (a.churnRisk ? 22 : 0)
+          + (renewalDays !== null && renewalDays <= 45 ? 14 : 0)
+          + (nps !== undefined && nps <= 6 ? 18 : 0)
+          + (/cancel|issue|escalat|delay|risk|complaint/.test(interactionText + ' ' + notesText) ? 12 : 0)
+        );
+        const upsellProbability = clamp(
+          (Number(a.health || 0) * 0.55)
+          + (nps !== undefined && nps >= 8 ? 18 : 0)
+          + (/expansion|upsell|budget|add module|headcount growth/.test(interactionText + ' ' + notesText) ? 20 : 0)
+          - (a.churnRisk ? 15 : 0)
+        );
+        const crossSellProbability = clamp(
+          (Number(a.health || 0) * 0.45)
+          + ((a.modulesNotAdopted || '').trim() ? 15 : 0)
+          + (/feature request|integration|workflow|module/.test(interactionText + ' ' + notesText) ? 18 : 0)
+          - (nps !== undefined && nps <= 6 ? 8 : 0)
+        );
+
+        const topSignal = [
+          { k: 'churn', v: churnProbability },
+          { k: 'upsell', v: upsellProbability },
+          { k: 'cross_sell', v: crossSellProbability },
+        ].sort((x, y) => y.v - x.v)[0].k;
+
         return {
           accountId: a.id,
           accountName: a.name,
@@ -2442,6 +2556,10 @@ async function startServer() {
           notes: String(a.notes || ''),
           latestInteraction: latestInteractionByAccount.get(a.id) || '',
           heuristicScore: score,
+          churnProbability,
+          upsellProbability,
+          crossSellProbability,
+          topSignal,
         };
       }).sort((a, b) => b.heuristicScore - a.heuristicScore);
 
@@ -2452,7 +2570,7 @@ async function startServer() {
           provider: cfg?.provider || null,
           items: baseCandidates.slice(0, 10).map((x) => ({
             ...x,
-            priorityReason: 'Heuristic priority based on health, churn risk, renewal proximity, and NPS.',
+            predictionReason: 'Heuristic prediction based on health, churn risk, renewal timeline, NPS, and call/note signals.',
           })),
         });
       }
@@ -2460,11 +2578,11 @@ async function startServer() {
       // Optional AI call. If it fails, we preserve heuristic output.
       let items = baseCandidates.slice(0, 10).map((x) => ({
         ...x,
-        priorityReason: 'AI enabled; heuristic fallback used.',
+        predictionReason: 'AI enabled; heuristic fallback used.',
       }));
       if (cfg.provider === 'openai') {
         try {
-          const prompt = `Rank these customer accounts by priority for CSM intervention. Return JSON object with key items: [{accountId, priorityReason}]. Data: ${JSON.stringify(baseCandidates.slice(0, 15))}`;
+          const prompt = `For each account return churnProbability, upsellProbability, crossSellProbability (0-100) and predictionReason. Return JSON object with key items: [{accountId,churnProbability,upsellProbability,crossSellProbability,predictionReason}]. Data: ${JSON.stringify(baseCandidates.slice(0, 15))}`;
           const response = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -2481,11 +2599,14 @@ async function startServer() {
           const json: any = await response.json();
           const content = json?.choices?.[0]?.message?.content;
           const parsed = content ? JSON.parse(content) : null;
-          const ranked: Array<{ accountId: string; priorityReason: string }> = parsed?.items || [];
-          const reasonMap = new Map(ranked.map((r) => [r.accountId, r.priorityReason]));
+          const ranked: Array<{ accountId: string; churnProbability?: number; upsellProbability?: number; crossSellProbability?: number; predictionReason?: string }> = parsed?.items || [];
+          const rankedMap = new Map(ranked.map((r) => [r.accountId, r]));
           items = baseCandidates.slice(0, 10).map((x) => ({
             ...x,
-            priorityReason: reasonMap.get(x.accountId) || x.notes || 'AI reason unavailable.',
+            churnProbability: rankedMap.get(x.accountId)?.churnProbability ?? x.churnProbability,
+            upsellProbability: rankedMap.get(x.accountId)?.upsellProbability ?? x.upsellProbability,
+            crossSellProbability: rankedMap.get(x.accountId)?.crossSellProbability ?? x.crossSellProbability,
+            predictionReason: rankedMap.get(x.accountId)?.predictionReason || x.notes || 'AI reason unavailable.',
           }));
         } catch {
           // noop, fallback already prepared

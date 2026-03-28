@@ -9,8 +9,7 @@ import {
   Heart,
   Bell,
   ListTodo,
-  Activity,
-  ArrowRight
+  Activity
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
@@ -334,39 +333,6 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6">
-        <div className="flex items-start justify-between gap-4 mb-5">
-          <div>
-            <h2 className="text-lg font-bold text-zinc-900">Customer Success Modules</h2>
-            <p className="text-sm text-zinc-500 mt-1">
-              Quick access to modules that are available in production.
-            </p>
-          </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
-            Live
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {capabilityModules.map((item) => (
-            <div key={item.title} className="border border-zinc-200 rounded-xl p-4 bg-zinc-50/40">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-semibold text-zinc-900 text-sm leading-5">{item.title}</h3>
-              </div>
-              <p className="text-xs text-zinc-600 mt-2 leading-5">{item.impact}</p>
-              <div className="mt-3 flex items-center justify-end">
-                <button
-                  onClick={() => navigate(item.route)}
-                  className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  {item.actionLabel} <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          ))}
         </div>
       </div>
     </div>

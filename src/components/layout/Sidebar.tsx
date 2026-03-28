@@ -46,7 +46,7 @@ const navItems = [
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
   { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
   { icon: Ticket, label: 'Tickets', path: '/tickets' },
-  { icon: BrainCircuit, label: 'AI Prioritization', path: '/insights/ai-prioritization' },
+  { icon: BrainCircuit, label: 'AI Predictions', path: '/insights/ai-prioritization' },
   { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
 ];
 
