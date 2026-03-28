@@ -104,6 +104,7 @@ export const accountContacts = pgTable("account_contacts", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
   contactType: text("contact_type").notNull(), // decision_maker, champion, billing_contact, technical_admin, end_user_lead
+  personaId: uuid("persona_id"),
   name: text("name").notNull(),
   designation: text("designation"),
   email: text("email"),

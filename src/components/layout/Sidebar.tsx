@@ -19,14 +19,20 @@ import {
   CheckSquare,
   Contact,
   FilePlus2,
-  MessageSquarePlus
+  MessageSquarePlus,
+  UsersRound,
+  Workflow,
+  Ticket
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import BrandLogo from '../BrandLogo';
 
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: Briefcase, label: 'Accounts', path: '/accounts' },
   { icon: Contact, label: 'Contacts', path: '/contacts' },
+  { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
+  { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
   { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
   { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
   { icon: MessageSquarePlus, label: 'Customer Feedback Form', path: '/forms/customer-feedback' },
@@ -36,6 +42,7 @@ const navItems = [
   { icon: Target, label: 'Goals', path: '/goals' },
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
   { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
+  { icon: Ticket, label: 'Tickets', path: '/tickets' },
 ];
 
 const adminItems = [
@@ -67,11 +74,7 @@ export default function Sidebar() {
   return (
     <aside className="w-64 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0">
       <div className="p-6 border-b border-zinc-100 flex items-center">
-        <img 
-          src="https://i.postimg.cc/PJ9NGTMR/CSBuddy-Pro-(1).png" 
-          alt="CSBuddyPro" 
-          className="h-10 w-auto object-contain" 
-        />
+        <BrandLogo className="h-10 w-auto object-contain" />
       </div>
 
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
