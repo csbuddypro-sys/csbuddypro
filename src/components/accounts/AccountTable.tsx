@@ -140,7 +140,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
         {loading || configLoading ? (
           <div className="p-12 text-center text-zinc-500">Loading accounts...</div>
         ) : (
-          <table className="w-full text-left">
+          <table className="w-full text-left text-zinc-800">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
                 {fieldConfig.map(field => (
@@ -157,7 +157,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
               ).map((account) => (
                 <tr key={account.id} className="hover:bg-zinc-50 transition-colors group">
                   {fieldConfig.map(field => (
-                    <td key={field.id} className="px-6 py-4">
+                    <td key={field.id} className="px-6 py-4 text-zinc-800">
                       {renderCellValue(account, field)}
                     </td>
                   ))}

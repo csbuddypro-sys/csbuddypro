@@ -156,7 +156,7 @@ export default function Tickets() {
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
         <h2 className="text-lg font-semibold text-zinc-900">Create Ticket on Behalf of Customer</h2>
-        <form onSubmit={createTicket} className="grid grid-cols-1 md:grid-cols-6 gap-3">
+        <form onSubmit={createTicket} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
           <select
             value={newTicket.accountId}
             onChange={(e) => setNewTicket({ ...newTicket, accountId: e.target.value, portalUserId: '' })}
@@ -185,13 +185,13 @@ export default function Tickets() {
             <option value="task">Task</option>
             <option value="feature_request">Feature Request</option>
           </select>
-          <div className="flex gap-2">
-            <select value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg">
+          <div className="flex flex-col md:flex-row gap-2 md:col-span-2">
+            <select value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg min-w-0">
               {priorityOptions.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
             <button
               type="submit"
-              className="px-4 py-2 bg-primary text-white rounded-lg disabled:opacity-50"
+              className="px-4 py-2 bg-primary text-white rounded-lg disabled:opacity-50 w-full md:w-auto"
               disabled={!newTicket.accountId || !newTicket.portalUserId || !newTicket.title.trim()}
             >
               Create
@@ -214,7 +214,7 @@ export default function Tickets() {
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-        <form onSubmit={onSearch} className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <form onSubmit={onSearch} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
           <input
             value={filters.search}
             onChange={(e) => setFilters({ ...filters, search: e.target.value })}
@@ -229,14 +229,14 @@ export default function Tickets() {
             <option value="all">All priorities</option>
             {priorityOptions.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
-          <div className="flex gap-2">
-            <select value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg">
+          <div className="flex flex-col md:flex-row gap-2">
+            <select value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg min-w-0">
               <option value="all">All types</option>
               <option value="issue">Issue</option>
               <option value="task">Task</option>
               <option value="feature_request">Feature Request</option>
             </select>
-            <button type="submit" className="px-4 py-2 bg-primary text-white rounded-lg">Search</button>
+            <button type="submit" className="px-4 py-2 bg-primary text-white rounded-lg w-full md:w-auto">Search</button>
           </div>
         </form>
       </div>
