@@ -286,6 +286,14 @@ export default function AccountDetail() {
     );
   }
 
+  const healthTimelineData = useMemo(() => {
+    return (healthTimeline || []).map((point: any) => ({
+      ...point,
+      label: new Date(point.createdAt).toLocaleDateString(),
+      health: Number(point.health),
+    }));
+  }, [healthTimeline]);
+
   // Early exits
   if (loading) {
     return (
@@ -336,14 +344,6 @@ export default function AccountDetail() {
     if (modulesNotAdopted) items.push({ label: `Modules not adopted: ${modulesNotAdopted} - identify upsell or adoption plays.`, type: 'info' });
     return items;
   })();
-
-  const healthTimelineData = useMemo(() => {
-    return (healthTimeline || []).map((point: any) => ({
-      ...point,
-      label: new Date(point.createdAt).toLocaleDateString(),
-      health: Number(point.health),
-    }));
-  }, [healthTimeline]);
 
   const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail && (f.section || 'accounts') === 'accounts');
 

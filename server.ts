@@ -1516,42 +1516,39 @@ async function startServer() {
   app.get("/api/contacts", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
+      const baseQuery = db.select({
+        id: accountContacts.id,
+        accountId: accountContacts.accountId,
+        accountName: accounts.name,
+        contactType: accountContacts.contactType,
+        personaId: accountContacts.personaId,
+        personaName: contactPersonas.name,
+        name: accountContacts.name,
+        designation: accountContacts.designation,
+        email: accountContacts.email,
+        phone: accountContacts.phone,
+        updatedAt: accountContacts.updatedAt,
+      })
+      .from(accountContacts)
+      .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
+      .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id));
+
       const rows = user.role === 'admin'
-        ? await db.select({
-            id: accountContacts.id,
-            accountId: accountContacts.accountId,
-            accountName: accounts.name,
-            contactType: accountContacts.contactType,
-            personaId: accountContacts.personaId,
-            personaName: contactPersonas.name,
-            name: accountContacts.name,
-            designation: accountContacts.designation,
-            email: accountContacts.email,
-            phone: accountContacts.phone,
-            updatedAt: accountContacts.updatedAt,
-          })
-          .from(accountContacts)
-          .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
-          .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id))
-          .orderBy(desc(accountContacts.updatedAt))
-        : await db.select({
-            id: accountContacts.id,
-            accountId: accountContacts.accountId,
-            accountName: accounts.name,
-            contactType: accountContacts.contactType,
-            personaId: accountContacts.personaId,
-            personaName: contactPersonas.name,
-            name: accountContacts.name,
-            designation: accountContacts.designation,
-            email: accountContacts.email,
-            phone: accountContacts.phone,
-            updatedAt: accountContacts.updatedAt,
-          })
-          .from(accountContacts)
-          .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
-          .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id))
-          .where(eq(accounts.csmId, user.id))
-          .orderBy(desc(accountContacts.updatedAt));
+        ? await baseQuery.orderBy(desc(accountContacts.updatedAt))
+        : await (async () => {
+            const assignedRows = await db.select({ accountId: accountAssignments.accountId })
+              .from(accountAssignments)
+              .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+            const assignedAccountIds = assignedRows.map((r) => r.accountId);
+
+            const visibilityFilter = assignedAccountIds.length > 0
+              ? or(eq(accounts.csmId, user.id), inArray(accounts.id, assignedAccountIds))
+              : eq(accounts.csmId, user.id);
+
+            return baseQuery
+              .where(visibilityFilter)
+              .orderBy(desc(accountContacts.updatedAt));
+          })();
       res.json(rows);
     } catch (err) {
       console.error("Error fetching contacts:", err);

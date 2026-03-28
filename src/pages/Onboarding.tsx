@@ -72,6 +72,9 @@ export default function Onboarding() {
 
       // Filter accounts that are in an onboarding-related status
       const onboardingStatuses = [
+        'Onboarding started',
+        'Onboarding completed',
+        'Self onboarding',
         'Kickoff Pending', 'Onboarding in Progress', 'Kickoff Done',
         'Go-Live Pending',
       ];
