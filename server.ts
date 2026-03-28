@@ -1,6 +1,7 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
+import fs from "fs";
 import cookieParser from "cookie-parser";
 import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
@@ -13,10 +14,11 @@ import jwt from "jsonwebtoken";
 import { recalculateHealthScores } from "./src/services/healthService";
 
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
+const HOST = process.env.HOST || "0.0.0.0";
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 10000;
 
   app.use(express.json());
   app.use(cookieParser());
@@ -262,6 +264,38 @@ async function startServer() {
     }
   });
 
+  app.post("/api/auth/bootstrap-admin", async (req, res) => {
+    try {
+      const [existingUser] = await db.select({ id: users.id }).from(users).limit(1);
+      if (existingUser) {
+        return res.status(403).json({ error: "Bootstrap is only allowed before the first user is created" });
+      }
+
+      const { name, email, password } = req.body || {};
+      if (!name || !email || !password) {
+        return res.status(400).json({ error: "Name, email and password are required" });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const [newUser] = await db.insert(users).values({
+        id: crypto.randomUUID(),
+        name,
+        email,
+        password: hashedPassword,
+        role: "admin",
+        createdAt: new Date(),
+      }).returning({ id: users.id, name: users.name, email: users.email, role: users.role });
+
+      res.status(201).json(newUser);
+    } catch (err: any) {
+      if (String(err?.message || "").includes("duplicate key")) {
+        return res.status(409).json({ error: "Email already exists" });
+      }
+      console.error("Error bootstrapping admin:", err);
+      res.status(500).json({ error: "Failed to create initial admin" });
+    }
+  });
+
   app.post("/api/auth/logout", (req, res) => {
     res.clearCookie("session");
     res.json({ success: true });
@@ -286,6 +320,307 @@ async function startServer() {
       res.json({ id: dbUser.id, name: dbUser.name, email: dbUser.email, role: dbUser.role });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch user" });
+    }
+  });
+
+  // ── Customer Portal ───────────────────────────────────────────
+  app.post("/api/portal/login", async (req, res) => {
+    try {
+      const { email, password } = req.body || {};
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, email));
+      if (!user || !user.isActive) return res.status(401).json({ error: "Invalid credentials" });
+      const valid = await bcrypt.compare(password || '', user.password);
+      if (!valid) return res.status(401).json({ error: "Invalid credentials" });
+      const token = jwt.sign({ id: user.id, accountId: user.accountId, email: user.email, name: user.name, type: 'portal' }, JWT_SECRET, { expiresIn: '7d' });
+      res.cookie("portal_session", token, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "none",
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to login" });
+    }
+  });
+
+  app.post("/api/portal/logout", (req, res) => {
+    res.clearCookie("portal_session");
+    res.json({ success: true });
+  });
+
+  app.get("/api/portal/me", authenticatePortal, async (req, res) => {
+    try {
+      const portalUser = (req as any).portalUser;
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, portalUser.accountId));
+      const tickets = await db.select().from(supportTickets).where(eq(supportTickets.accountId, portalUser.accountId));
+      const links = await db.select().from(portalQuickLinks).where(eq(portalQuickLinks.isActive, true));
+      res.json({
+        user: { id: portalUser.id, name: portalUser.name, email: portalUser.email },
+        account: account ? {
+          id: account.id,
+          name: account.name,
+          renewalDate: account.renewalDate,
+          status: account.status,
+          tier: account.tier,
+          health: account.health,
+        } : null,
+        tickets,
+        quickLinks: links,
+      });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to load portal data" });
+    }
+  });
+
+  app.get("/api/portal/tickets", authenticatePortal, async (req, res) => {
+    const portalUser = (req as any).portalUser;
+    const rows = await db.select().from(supportTickets)
+      .where(eq(supportTickets.accountId, portalUser.accountId))
+      .orderBy(desc(supportTickets.createdAt));
+    res.json(rows);
+  });
+
+  app.post("/api/portal/tickets", authenticatePortal, async (req, res) => {
+    try {
+      const portalUser = (req as any).portalUser;
+      const { title, description, ticketType, priority } = req.body || {};
+      if (!title) return res.status(400).json({ error: "Title is required" });
+      const [row] = await db.insert(supportTickets).values({
+        id: crypto.randomUUID(),
+        accountId: portalUser.accountId,
+        portalUserId: portalUser.id,
+        title,
+        description: description || null,
+        ticketType: ticketType || 'issue',
+        priority: priority || 'Medium',
+        status: 'Open',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      res.json(row);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to create ticket" });
+    }
+  });
+
+  // ── Internal Ticket Management (Admin + CSM) ───────────────
+  app.get("/api/support-tickets", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const search = String(req.query.search || '').trim();
+      const status = String(req.query.status || '').trim();
+      const priority = String(req.query.priority || '').trim();
+      const ticketType = String(req.query.ticketType || '').trim();
+
+      let scopedAccountIds: string[] = [];
+      if (user.role !== 'admin') {
+        const assignedRows = await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+        const legacyRows = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.csmId, user.id));
+        scopedAccountIds = Array.from(new Set([
+          ...assignedRows.map(r => r.accountId),
+          ...legacyRows.map(r => r.id),
+        ]));
+        if (scopedAccountIds.length === 0) return res.json([]);
+      }
+
+      const whereClauses: any[] = [];
+      if (user.role !== 'admin') whereClauses.push(inArray(supportTickets.accountId, scopedAccountIds));
+      if (status && status !== 'all') whereClauses.push(eq(supportTickets.status, status));
+      if (priority && priority !== 'all') whereClauses.push(eq(supportTickets.priority, priority));
+      if (ticketType && ticketType !== 'all') whereClauses.push(eq(supportTickets.ticketType, ticketType));
+      if (search) {
+        whereClauses.push(or(
+          ilike(supportTickets.title, `%${search}%`),
+          ilike(supportTickets.description, `%${search}%`),
+          ilike(accounts.name, `%${search}%`),
+        ));
+      }
+
+      const rows = await db.select({
+        id: supportTickets.id,
+        accountId: supportTickets.accountId,
+        accountName: accounts.name,
+        portalUserId: supportTickets.portalUserId,
+        portalUserName: portalUsers.name,
+        portalUserEmail: portalUsers.email,
+        title: supportTickets.title,
+        description: supportTickets.description,
+        ticketType: supportTickets.ticketType,
+        priority: supportTickets.priority,
+        status: supportTickets.status,
+        createdAt: supportTickets.createdAt,
+        updatedAt: supportTickets.updatedAt,
+      })
+      .from(supportTickets)
+      .leftJoin(accounts, eq(supportTickets.accountId, accounts.id))
+      .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
+      .where(whereClauses.length > 0 ? and(...whereClauses) : undefined)
+      .orderBy(desc(supportTickets.createdAt));
+
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching support tickets:", err);
+      res.status(500).json({ error: "Failed to fetch support tickets" });
+    }
+  });
+
+  app.patch("/api/support-tickets/:id", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const ticketId = req.params.id;
+      const allowedStatuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
+      const allowedPriorities = ['Low', 'Medium', 'High', 'Urgent'];
+      const nextStatus = req.body?.status;
+      const nextPriority = req.body?.priority;
+
+      if (!nextStatus && !nextPriority) {
+        return res.status(400).json({ error: "At least one field (status or priority) is required" });
+      }
+      if (nextStatus && !allowedStatuses.includes(nextStatus)) {
+        return res.status(400).json({ error: "Invalid status value" });
+      }
+      if (nextPriority && !allowedPriorities.includes(nextPriority)) {
+        return res.status(400).json({ error: "Invalid priority value" });
+      }
+
+      const [existingTicket] = await db.select().from(supportTickets).where(eq(supportTickets.id, ticketId));
+      if (!existingTicket) return res.status(404).json({ error: "Ticket not found" });
+
+      if (user.role !== 'admin') {
+        const scopedAssignment = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, existingTicket.accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true),
+          ))
+          .limit(1);
+        const [legacyAccount] = await db.select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, existingTicket.accountId), eq(accounts.csmId, user.id)))
+          .limit(1);
+        if (scopedAssignment.length === 0 && !legacyAccount) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+      }
+
+      const [updated] = await db.update(supportTickets)
+        .set({
+          status: nextStatus || existingTicket.status,
+          priority: nextPriority || existingTicket.priority,
+          updatedAt: new Date(),
+        })
+        .where(eq(supportTickets.id, ticketId))
+        .returning();
+
+      res.json(updated);
+    } catch (err) {
+      console.error("Error updating support ticket:", err);
+      res.status(500).json({ error: "Failed to update support ticket" });
+    }
+  });
+
+  app.get("/api/support-ticket-options", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      let scopedAccountIds: string[] = [];
+      if (user.role !== 'admin') {
+        const assignedRows = await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+        const legacyRows = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.csmId, user.id));
+        scopedAccountIds = Array.from(new Set([
+          ...assignedRows.map(r => r.accountId),
+          ...legacyRows.map(r => r.id),
+        ]));
+        if (scopedAccountIds.length === 0) return res.json({ accounts: [], portalUsers: [] });
+      }
+
+      const accountRows = user.role === 'admin'
+        ? await db.select({ id: accounts.id, name: accounts.name }).from(accounts).orderBy(accounts.name)
+        : await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(inArray(accounts.id, scopedAccountIds)).orderBy(accounts.name);
+
+      const portalRows = user.role === 'admin'
+        ? await db.select({
+            id: portalUsers.id,
+            accountId: portalUsers.accountId,
+            name: portalUsers.name,
+            email: portalUsers.email,
+            isActive: portalUsers.isActive,
+          }).from(portalUsers).orderBy(portalUsers.name)
+        : await db.select({
+            id: portalUsers.id,
+            accountId: portalUsers.accountId,
+            name: portalUsers.name,
+            email: portalUsers.email,
+            isActive: portalUsers.isActive,
+          }).from(portalUsers).where(inArray(portalUsers.accountId, scopedAccountIds)).orderBy(portalUsers.name);
+
+      res.json({
+        accounts: accountRows,
+        portalUsers: portalRows.filter(u => u.isActive),
+      });
+    } catch (err) {
+      console.error("Error fetching support ticket options:", err);
+      res.status(500).json({ error: "Failed to fetch support ticket options" });
+    }
+  });
+
+  app.post("/api/support-tickets", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, portalUserId, title, description, ticketType, priority, status } = req.body || {};
+      if (!accountId || !portalUserId || !title) {
+        return res.status(400).json({ error: "accountId, portalUserId, and title are required" });
+      }
+
+      if (user.role !== 'admin') {
+        const scopedAssignment = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true),
+          ))
+          .limit(1);
+        const [legacyAccount] = await db.select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, accountId), eq(accounts.csmId, user.id)))
+          .limit(1);
+        if (scopedAssignment.length === 0 && !legacyAccount) {
+          return res.status(403).json({ error: "Forbidden" });
+        }
+      }
+
+      const [portalUser] = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
+        .from(portalUsers)
+        .where(eq(portalUsers.id, portalUserId))
+        .limit(1);
+      if (!portalUser) return res.status(400).json({ error: "Invalid portal user" });
+      if (portalUser.accountId !== accountId) {
+        return res.status(400).json({ error: "Portal user does not belong to selected account" });
+      }
+
+      const [row] = await db.insert(supportTickets).values({
+        id: crypto.randomUUID(),
+        accountId,
+        portalUserId,
+        title,
+        description: description || null,
+        ticketType: ticketType || 'issue',
+        priority: priority || 'Medium',
+        status: status || 'Open',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+
+      res.json(row);
+    } catch (err) {
+      console.error("Error creating internal support ticket:", err);
+      res.status(500).json({ error: "Failed to create support ticket" });
     }
   });
 
@@ -576,6 +911,18 @@ async function startServer() {
 
   app.get("/api/accounts/sample-csv", authenticate, isAdmin, async (req, res) => {
     try {
+      const customFields = await db.select({
+        fieldKey: fieldConfig.fieldKey,
+        fieldLabel: fieldConfig.fieldLabel,
+      })
+      .from(fieldConfig)
+      .where(and(
+        eq(fieldConfig.isActive, true),
+        eq(fieldConfig.isCustom, true),
+        eq(fieldConfig.section, 'accounts')
+      ))
+      .orderBy(fieldConfig.sortOrder);
+
       const headers = [
         "ID (Optional for update)",
         "Organization Name", "Status", "Category", "ARR", "MRR",
@@ -614,6 +961,16 @@ async function startServer() {
   app.post("/api/accounts/bulk-upload", authenticate, isAdmin, async (req, res) => {
     const { data } = req.body;
     const allUsers = await db.select().from(users);
+    const customFields = await db.select({
+      fieldKey: fieldConfig.fieldKey,
+      fieldLabel: fieldConfig.fieldLabel,
+    })
+    .from(fieldConfig)
+    .where(and(
+      eq(fieldConfig.isActive, true),
+      eq(fieldConfig.isCustom, true),
+      eq(fieldConfig.section, 'accounts')
+    ));
     const results = { created: 0, updated: 0, errors: [] as string[], failedRows: [] as any[] };
 
     try {
@@ -624,6 +981,15 @@ async function startServer() {
             results.errors.push('Row skipped: Missing Organization Name');
             results.failedRows.push({ ...row, __error: 'Missing Organization Name' });
             continue;
+          }
+
+          const customData: Record<string, any> = {};
+          for (const f of customFields) {
+            const column = `Custom: ${f.fieldLabel}`;
+            const raw = row[column];
+            if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+              customData[f.fieldKey] = raw;
+            }
           }
 
           const accountData: any = {
@@ -646,7 +1012,7 @@ async function startServer() {
             modulesNotAdopted:       row['Modules Not Adopted']       || null,
             modulesNotAdoptedReason: row['Modules Not Adopted Reason']|| null,
             notes:                   row['Notes']                     || null,
-            customData:              '{}',
+            customData:              JSON.stringify(customData),
             churnRisk:               false,
           };
 
@@ -1072,7 +1438,7 @@ async function startServer() {
   });
 
   app.patch("/api/accounts/:id/contacts", authenticate, async (req, res) => {
-    const { contactType, name, designation, email, phone } = req.body;
+    const { contactType, name, designation, email, phone, personaId } = req.body;
     const accountId = req.params.id;
     try {
       const [existing] = await db.select().from(accountContacts)
@@ -1090,7 +1456,7 @@ async function startServer() {
       } else {
         if (!name) return res.status(400).json({ error: "Name is required for new contacts" });
         await db.insert(accountContacts).values({
-          accountId, contactType, name, designation, email, phone,
+          accountId, contactType, name, designation, email, phone, personaId: personaId || null,
           updatedBy: (req as any).user.id,
           updatedAt: new Date(),
         });
@@ -1623,6 +1989,69 @@ async function startServer() {
   });
 
   // ── Admin Routes ─────────────────────────────────────────────
+  app.get("/api/admin/portal-users", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select({
+        id: portalUsers.id,
+        name: portalUsers.name,
+        email: portalUsers.email,
+        isActive: portalUsers.isActive,
+        accountId: portalUsers.accountId,
+        accountName: accounts.name,
+        createdAt: portalUsers.createdAt,
+      })
+      .from(portalUsers)
+      .leftJoin(accounts, eq(portalUsers.accountId, accounts.id))
+      .orderBy(desc(portalUsers.createdAt));
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch portal users" });
+    }
+  });
+
+  app.post("/api/admin/portal-users", authenticate, isAdmin, async (req, res) => {
+    try {
+      const { accountId, name, email, password } = req.body || {};
+      if (!accountId || !name || !email || !password) {
+        return res.status(400).json({ error: "accountId, name, email, password are required" });
+      }
+      const hashed = await bcrypt.hash(password, 10);
+      const [row] = await db.insert(portalUsers).values({
+        id: crypto.randomUUID(),
+        accountId,
+        name,
+        email,
+        password: hashed,
+        isActive: true,
+        createdBy: (req as any).user.id,
+        createdAt: new Date(),
+      }).returning({ id: portalUsers.id, name: portalUsers.name, email: portalUsers.email });
+      res.json(row);
+    } catch (err: any) {
+      if (String(err?.message || '').includes('duplicate key')) return res.status(409).json({ error: "Email already exists" });
+      res.status(500).json({ error: "Failed to create portal user" });
+    }
+  });
+
+  app.get("/api/admin/portal-quick-links", authenticate, isAdmin, async (_req, res) => {
+    const rows = await db.select().from(portalQuickLinks).orderBy(desc(portalQuickLinks.createdAt));
+    res.json(rows);
+  });
+
+  app.post("/api/admin/portal-quick-links", authenticate, isAdmin, async (req, res) => {
+    const { label, url, isActive } = req.body || {};
+    if (!label || !url) return res.status(400).json({ error: "label and url are required" });
+    const [row] = await db.insert(portalQuickLinks).values({
+      id: crypto.randomUUID(),
+      label,
+      url,
+      isActive: isActive !== false,
+      createdBy: (req as any).user.id,
+      createdAt: new Date(),
+    }).returning();
+    res.json(row);
+  });
+
   app.get("/api/admin/stats", authenticate, isAdmin, async (req, res) => {
     try {
       const allAccounts    = await db.select().from(accounts);
@@ -2075,11 +2504,26 @@ async function startServer() {
   });
 
   // ── Vite / Static ────────────────────────────────────────────
-  if (process.env.NODE_ENV === 'production') {
-    app.use(express.static(path.join(process.cwd(), 'dist')));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(process.cwd(), 'dist', 'index.html'));
-    });
+  const isRenderRuntime =
+    process.env.RENDER === 'true' ||
+    Boolean(process.env.RENDER_SERVICE_ID) ||
+    process.cwd().includes('/opt/render/project');
+  const isDev = process.env.NODE_ENV === 'development' && !isRenderRuntime;
+  const distPath = path.join(process.cwd(), 'dist');
+  const hasBuiltClient = fs.existsSync(path.join(distPath, 'index.html'));
+
+  if (!isDev) {
+    if (!hasBuiltClient) {
+      console.error("Production runtime detected but dist/index.html is missing. Run `npm run build` before starting the server.");
+      app.get('*', (_req, res) => {
+        res.status(500).send('Server misconfigured: build artifacts are missing.');
+      });
+    } else {
+      app.use(express.static(path.join(process.cwd(), 'dist')));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(process.cwd(), 'dist', 'index.html'));
+      });
+    }
   } else {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2088,9 +2532,13 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
+
+  // Improve resilience on platforms with intermittent connection resets/timeouts.
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
 }
 
 startServer();

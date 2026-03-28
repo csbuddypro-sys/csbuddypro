@@ -4,7 +4,7 @@ import {
   ArrowLeft, Edit2, Save, X, Plus, Trash2, Phone, Mail,
   User, Building2, Calendar, DollarSign, Activity, Heart,
   TrendingUp, AlertTriangle, CheckCircle2, Clock, FileText,
-  ChevronDown, ChevronUp, Users, Shield, RefreshCw
+  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase
 } from 'lucide-react';
 import { 
   useState, 
@@ -532,12 +532,13 @@ export default function AccountDetail() {
               </h2>
               <div className="space-y-1">
                 {customFieldDefs.map(field => (
-                  <CustomFieldItem
-                    key={field.fieldKey}
-                    field={field}
-                    value={customData[field.fieldKey] ?? ''}
-                    onSave={val => handleCustomFieldSave(field.fieldKey, val)}
-                  />
+                  <div key={field.fieldKey}>
+                    <CustomFieldItem
+                      field={field}
+                      value={customData[field.fieldKey] ?? ''}
+                      onSave={val => handleCustomFieldSave(field.fieldKey, val)}
+                    />
+                  </div>
                 ))}
               </div>
             </div>

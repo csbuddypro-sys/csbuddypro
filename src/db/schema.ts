@@ -15,6 +15,39 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const portalUsers = pgTable("portal_users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const supportTickets = pgTable("support_tickets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  portalUserId: uuid("portal_user_id").references(() => portalUsers.id).notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  ticketType: text("ticket_type").default("issue").notNull(), // issue, task, feature_request
+  priority: text("priority").default("Medium").notNull(),
+  status: text("status").default("Open").notNull(), // Open, In Progress, Resolved, Closed
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const portalQuickLinks = pgTable("portal_quick_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  label: text("label").notNull(),
+  url: text("url").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -76,6 +109,24 @@ export const accountContacts = pgTable("account_contacts", {
   email: text("email"),
   phone: text("phone"),
   updatedBy: uuid("updated_by").references(() => users.id).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const contactPersonas = pgTable("contact_personas", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  description: text("description"),
+  defaultPriority: text("default_priority").default("Medium").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const playbookConfig = pgTable("playbook_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountTier: text("account_tier").notNull().unique(), // Bronze, Silver, Gold, Platinum
+  taskPriority: text("task_priority").default("Medium").notNull(),
+  notificationSeverity: text("notification_severity").default("warning").notNull(),
+  slaDays: integer("sla_days").default(7).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

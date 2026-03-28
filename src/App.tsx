@@ -28,12 +28,36 @@ export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch('/api/auth/check-empty')
-      .then(res => res.json())
-      .then(data => setIsEmpty(data.isEmpty));
+    const abortController = new AbortController();
+
+    const bootstrap = async () => {
+      try {
+        const res = await fetch('/api/auth/check-empty', { signal: abortController.signal });
+        if (!res.ok) throw new Error(`check-empty failed: ${res.status}`);
+        const data = await res.json();
+        setIsEmpty(Boolean(data?.isEmpty));
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        console.error('Failed to check initial auth state:', err);
+        // Fail open to signup instead of rendering a blank page forever.
+        setIsEmpty(true);
+      }
+    };
+
+    bootstrap();
+
+    return () => {
+      abortController.abort();
+    };
   }, []);
 
-  if (isEmpty === null) return null;
+  if (isEmpty === null) {
+    return (
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center text-zinc-500">
+        Loading…
+      </div>
+    );
+  }
 
   return (
     <AuthProvider>
@@ -41,7 +65,10 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           {isEmpty ? (
-            <Route path="*" element={<Navigate to="/signup" replace />} />
+            <>
+              <Route path="/signup" element={<Signup />} />
+              <Route path="*" element={<Navigate to="/signup" replace />} />
+            </>
           ) : (
             <>
               <Route path="/login" element={<Login />} />
@@ -68,6 +95,7 @@ export default function App() {
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/health-config" element={<AdminHealthConfig />} />
                 <Route path="/admin/field-config" element={<AdminFieldConfig />} />
+                <Route path="/admin/portal" element={<PortalAdmin />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

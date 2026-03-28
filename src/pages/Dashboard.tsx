@@ -213,7 +213,7 @@ export default function Dashboard() {
             <h2 className="text-lg font-bold text-zinc-900">Quarterly Churn Trend</h2>
             <TrendingDown className="w-5 h-5 text-zinc-400" />
           </div>
-          <ChurnChart />
+          <ChurnChart data={stats.churnTrend || []} />
         </div>
       </div>
 
