@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { Plus, Search, Download, RefreshCw, X, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { useAuth } from '../auth';
 import { exportToCSV } from '../lib/csv';
@@ -72,6 +72,9 @@ export default function Onboarding() {
 
       // Filter accounts that are in an onboarding-related status
       const onboardingStatuses = [
+        'Onboarding started',
+        'Onboarding completed',
+        'Self onboarding',
         'Kickoff Pending', 'Onboarding in Progress', 'Kickoff Done',
         'Go-Live Pending',
       ];
@@ -152,7 +155,7 @@ export default function Onboarding() {
     setShowForm(true);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     const accountId = editingId ?? form.accountId;
