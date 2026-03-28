@@ -20,6 +20,15 @@ const DEFAULT_TABLE_FIELDS = [
   { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
 ];
 
+const DEFAULT_TABLE_FIELDS = [
+  { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
+  { id: 'default-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'select' },
+  { id: 'default-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
+  { id: 'default-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'currency' },
+  { id: 'default-csmName', fieldKey: 'csmName', fieldLabel: 'CSM', fieldType: 'text' },
+  { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
+];
+
 export default function AccountTable({ accounts, loading }: { accounts: any[], loading: boolean }) {
   const navigate = useNavigate();
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
