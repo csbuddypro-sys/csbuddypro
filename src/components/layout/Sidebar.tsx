@@ -19,10 +19,7 @@ import {
   CheckSquare,
   Contact,
   FilePlus2,
-  MessageSquarePlus,
-  UsersRound,
-  Workflow,
-  Ticket
+  MessageSquarePlus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -30,8 +27,6 @@ const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: Briefcase, label: 'Accounts', path: '/accounts' },
   { icon: Contact, label: 'Contacts', path: '/contacts' },
-  { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
-  { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
   { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
   { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
   { icon: MessageSquarePlus, label: 'Customer Feedback Form', path: '/forms/customer-feedback' },
@@ -41,7 +36,6 @@ const navItems = [
   { icon: Target, label: 'Goals', path: '/goals' },
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
   { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
-  { icon: Ticket, label: 'Tickets', path: '/tickets' },
 ];
 
 const adminItems = [

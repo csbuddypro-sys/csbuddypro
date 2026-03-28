@@ -4,7 +4,6 @@ import { Download, Upload, Search } from 'lucide-react';
 
 export default function Contacts() {
   const [contacts, setContacts] = useState<any[]>([]);
-  const [personas, setPersonas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
 
@@ -20,11 +19,6 @@ export default function Contacts() {
   };
 
   useEffect(() => { fetchContacts(); }, []);
-  useEffect(() => {
-    fetch('/api/contact-personas')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d)) setPersonas(d); });
-  }, []);
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
@@ -41,7 +35,6 @@ export default function Contacts() {
     const rows = contacts.map((c) => ({
       'Account Name': c.accountName,
       'Contact Role': c.contactType,
-      Persona: c.personaName || '',
       Name: c.name,
       Designation: c.designation || '',
       Email: c.email || '',
@@ -70,15 +63,6 @@ export default function Contacts() {
         fetchContacts();
       },
     });
-  };
-
-  const updatePersona = async (contact: any, personaId: string) => {
-    await fetch(`/api/accounts/${contact.accountId}/contacts`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contactType: contact.contactType, name: contact.name, personaId }),
-    });
-    fetchContacts();
   };
 
   return (
@@ -131,29 +115,18 @@ export default function Contacts() {
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
                 <th className="px-6 py-3">Name</th>
                 <th className="px-6 py-3">Role</th>
-                <th className="px-6 py-3">Persona</th>
                 <th className="px-6 py-3">Account</th>
                 <th className="px-6 py-3">Email</th>
                 <th className="px-6 py-3">Phone</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
-              {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={6}>Loading...</td></tr>}
-              {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={6}>No contacts found.</td></tr>}
+              {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={5}>Loading...</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={5}>No contacts found.</td></tr>}
               {filtered.map((c) => (
                 <tr key={c.id}>
                   <td className="px-6 py-4 font-medium text-zinc-900">{c.name}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.contactType}</td>
-                  <td className="px-6 py-4 text-zinc-700">
-                    <select
-                      value={c.personaId || ''}
-                      onChange={(e) => updatePersona(c, e.target.value)}
-                      className="px-2 py-1 border border-zinc-200 rounded text-xs"
-                    >
-                      <option value="">Unassigned</option>
-                      {personas.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </td>
                   <td className="px-6 py-4 text-zinc-700">{c.accountName}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.email || '-'}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.phone || '-'}</td>

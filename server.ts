@@ -7,9 +7,8 @@ import { db } from './src/db';
 import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
-  customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
-  portalUsers, supportTickets, portalQuickLinks } from './src/db/schema';
-import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
+  customerFeedback, salesHandoffs, publicFormLinks } from './src/db/schema';
+import { eq, desc, and, gte, or, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { recalculateHealthScores } from "./src/services/healthService";
@@ -51,19 +50,6 @@ async function startServer() {
       return res.status(403).json({ error: "Forbidden: Admin access required" });
     }
     next();
-  };
-
-  const authenticatePortal = (req: any, res: any, next: any) => {
-    const token = req.cookies.portal_session;
-    if (!token) return res.status(401).json({ error: "Unauthorized" });
-    try {
-      const decoded: any = jwt.verify(token, JWT_SECRET);
-      if (decoded?.type !== 'portal') return res.status(401).json({ error: "Unauthorized" });
-      req.portalUser = decoded;
-      next();
-    } catch {
-      return res.status(401).json({ error: "Unauthorized" });
-    }
   };
 
   const logHealthPoint = async ({
@@ -168,8 +154,6 @@ async function startServer() {
   };
 
   const runAutomationSweepForUser = async (userId: string, userRole: string) => {
-    const configs = await db.select().from(playbookConfig);
-    const configMap = Object.fromEntries(configs.map((c: any) => [String(c.accountTier || '').toLowerCase(), c]));
     const assignedAccountIds = userRole === 'admin'
       ? []
       : (await db.select({ accountId: accountAssignments.accountId })
@@ -203,17 +187,13 @@ async function startServer() {
       }
 
       if ((account.health || 0) < 40) {
-        const tierCfg = configMap[String(account.tier || '').toLowerCase()];
-        const taskPriority = (tierCfg?.taskPriority || 'High') as 'Low' | 'Medium' | 'High';
-        const notificationSeverity = (tierCfg?.notificationSeverity || 'critical') as 'info' | 'warning' | 'critical';
-        const slaDays = Number(tierCfg?.slaDays || 7);
         await createTaskIfMissing({
           accountId: account.id,
           title: `Playbook: Recover ${account.name} health`,
           description: 'Health < 40. Run recovery playbook: exec alignment, adoption plan, and weekly checkpoint.',
           source: 'playbook',
-          priority: taskPriority,
-          dueDate: new Date(now.getTime() + (slaDays * dayMs)),
+          priority: 'High',
+          dueDate: new Date(now.getTime() + (7 * dayMs)),
           assignedTo: account.csmId || userId,
           createdBy: userId,
         });
@@ -222,7 +202,7 @@ async function startServer() {
           accountId: account.id,
           title: 'Health Critical',
           message: `${account.name} health is ${account.health}. Recovery playbook task created.`,
-          severity: notificationSeverity,
+          severity: 'critical',
           source: 'health',
         });
       }
@@ -956,7 +936,6 @@ async function startServer() {
         "Champion Name", "Champion Email", "Champion Phone", "Champion Designation",
         "Billing Contact Name", "Billing Contact Email", "Billing Contact Phone", "Billing Contact Designation",
         "Technical Admin Name", "Technical Admin Email", "Technical Admin Phone", "Technical Admin Designation",
-        ...customFields.map((f) => `Custom: ${f.fieldLabel}`),
       ];
       const sampleRow = [
         "", "Acme Corp", "Live", "Gold", "120000", "10000",
@@ -969,7 +948,6 @@ async function startServer() {
         "Asha Shah", "asha@acme.com", "+91-9888888888", "Program Manager",
         "Nina Dsouza", "nina@acme.com", "+91-9777777777", "Controller",
         "Dev Menon", "dev@acme.com", "+91-9666666666", "IT Administrator",
-        ...customFields.map(() => ""),
       ];
       const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
       res.setHeader('Content-Type', 'text/csv');
@@ -1472,7 +1450,6 @@ async function startServer() {
           designation: designation ?? existing.designation,
           email:       email       ?? existing.email,
           phone:       phone       ?? existing.phone,
-          personaId:   personaId   ?? existing.personaId,
           updatedBy: (req as any).user.id,
           updatedAt: new Date(),
         }).where(eq(accountContacts.id, existing.id));
@@ -1499,8 +1476,6 @@ async function startServer() {
             accountId: accountContacts.accountId,
             accountName: accounts.name,
             contactType: accountContacts.contactType,
-            personaId: accountContacts.personaId,
-            personaName: contactPersonas.name,
             name: accountContacts.name,
             designation: accountContacts.designation,
             email: accountContacts.email,
@@ -1509,15 +1484,12 @@ async function startServer() {
           })
           .from(accountContacts)
           .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
-          .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id))
           .orderBy(desc(accountContacts.updatedAt))
         : await db.select({
             id: accountContacts.id,
             accountId: accountContacts.accountId,
             accountName: accounts.name,
             contactType: accountContacts.contactType,
-            personaId: accountContacts.personaId,
-            personaName: contactPersonas.name,
             name: accountContacts.name,
             designation: accountContacts.designation,
             email: accountContacts.email,
@@ -1526,7 +1498,6 @@ async function startServer() {
           })
           .from(accountContacts)
           .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
-          .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id))
           .where(eq(accounts.csmId, user.id))
           .orderBy(desc(accountContacts.updatedAt));
       res.json(rows);
@@ -1598,70 +1569,6 @@ async function startServer() {
     }
   });
 
-  app.get("/api/contact-personas", authenticate, async (_req, res) => {
-    try {
-      const rows = await db.select().from(contactPersonas).orderBy(contactPersonas.name);
-      res.json(rows);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to fetch personas" });
-    }
-  });
-
-  app.post("/api/contact-personas", authenticate, isAdmin, async (req, res) => {
-    try {
-      const { name, description, defaultPriority } = req.body;
-      const [row] = await db.insert(contactPersonas).values({
-        id: crypto.randomUUID(),
-        name,
-        description: description || null,
-        defaultPriority: defaultPriority || 'Medium',
-        createdAt: new Date(),
-      }).returning();
-      res.json(row);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to create persona" });
-    }
-  });
-
-  app.get("/api/playbook-config", authenticate, async (_req, res) => {
-    try {
-      const rows = await db.select().from(playbookConfig).orderBy(playbookConfig.accountTier);
-      res.json(rows);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to fetch playbook config" });
-    }
-  });
-
-  app.post("/api/playbook-config", authenticate, isAdmin, async (req, res) => {
-    try {
-      const { configs } = req.body;
-      for (const cfg of configs || []) {
-        const existing = await db.select().from(playbookConfig).where(eq(playbookConfig.accountTier, cfg.accountTier)).limit(1);
-        if (existing.length > 0) {
-          await db.update(playbookConfig).set({
-            taskPriority: cfg.taskPriority,
-            notificationSeverity: cfg.notificationSeverity,
-            slaDays: Number(cfg.slaDays || 7),
-            updatedAt: new Date(),
-          }).where(eq(playbookConfig.id, existing[0].id));
-        } else {
-          await db.insert(playbookConfig).values({
-            id: crypto.randomUUID(),
-            accountTier: cfg.accountTier,
-            taskPriority: cfg.taskPriority || 'Medium',
-            notificationSeverity: cfg.notificationSeverity || 'warning',
-            slaDays: Number(cfg.slaDays || 7),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          });
-        }
-      }
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ error: "Failed to save playbook config" });
-    }
-  });
-
   app.get("/api/forms/config/:formType", authenticate, async (req, res) => {
     try {
       const section = req.params.formType === 'sales-handoff' ? 'form_sales_handoff' : 'form_customer_feedback';
@@ -1726,13 +1633,6 @@ async function startServer() {
 
       if (link.formType === 'customer-feedback') {
         const { accountId, csat, nps, feedback, customData } = req.body;
-        if (!accountId) {
-          return res.status(400).json({ error: "accountId is required for customer feedback" });
-        }
-        const [account] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
-        if (!account) {
-          return res.status(400).json({ error: "Invalid accountId" });
-        }
         await db.insert(customerFeedback).values({
           id: crypto.randomUUID(),
           accountId,
@@ -1744,43 +1644,17 @@ async function startServer() {
           createdAt: new Date(),
         });
       } else {
-        const {
-          accountName, status, tier, arr, mrr, location, employees, billingCycle,
-          contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
-          renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
-          csmId, notes, dealType, customData,
-        } = req.body;
+        const { accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData } = req.body;
         let accountId = req.body.accountId;
-        if (accountId) {
-          const [account] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
-          if (!account) {
-            return res.status(400).json({ error: "Invalid accountId" });
-          }
-        }
         if (!accountId) {
-          if (!accountName) {
-            return res.status(400).json({ error: "accountName is required when accountId is not provided" });
-          }
           const [newAccount] = await db.insert(accounts).values({
             id: crypto.randomUUID(),
             name: accountName,
-            status: status || 'Kickoff Pending',
+            status: 'Kickoff Pending',
             tier: tier || 'Gold',
             arr: String(arr || 0),
             mrr: String(mrr || 0),
-            location: location || null,
-            employees: employees ? Number(employees) : null,
-            billingCycle: billingCycle || null,
-            contractSignedDate: contractSignedDate ? new Date(contractSignedDate) : null,
-            paymentReceivedDate: paymentReceivedDate ? new Date(paymentReceivedDate) : null,
-            subscriptionStartedOn: subscriptionStartedOn ? new Date(subscriptionStartedOn) : null,
-            anticipatedGoLiveDate: anticipatedGoLiveDate ? new Date(anticipatedGoLiveDate) : null,
             renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-            agreementDocUrl: agreementDocUrl || null,
-            phSalesContact: phSalesContact || null,
-            modulesPurchased: modulesPurchased || null,
-            modulesNotAdopted: modulesNotAdopted || null,
-            modulesNotAdoptedReason: modulesNotAdoptedReason || null,
             csmId: csmId || null,
             customData: JSON.stringify(customData || {}),
             createdAt: new Date(),
@@ -1844,41 +1718,20 @@ async function startServer() {
     try {
       const user = (req as any).user;
       const {
-        accountName, status, tier, arr, mrr, location, employees, billingCycle,
-        contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
-        renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
-        csmId, suggestedCsmId, notes, dealType, customData,
+        accountName, tier, arr, mrr, renewalDate, csmId, notes, dealType, customData,
       } = req.body;
-
-      // Backward compatibility:
-      // - `csmId` may still be sent by older clients.
-      // - `suggestedCsmId` is the new field and is only used as a recommendation for handoff metadata.
-      const recommendedCsmId = suggestedCsmId || csmId || null;
 
       let accountId = req.body.accountId;
       if (!accountId) {
         const [newAccount] = await db.insert(accounts).values({
           id: crypto.randomUUID(),
           name: accountName,
-          status: status || 'Kickoff Pending',
+          status: 'Kickoff Pending',
           tier: tier || 'Gold',
           arr: String(arr || 0),
           mrr: String(mrr || 0),
-          location: location || null,
-          employees: employees ? Number(employees) : null,
-          billingCycle: billingCycle || null,
-          contractSignedDate: contractSignedDate ? new Date(contractSignedDate) : null,
-          paymentReceivedDate: paymentReceivedDate ? new Date(paymentReceivedDate) : null,
-          subscriptionStartedOn: subscriptionStartedOn ? new Date(subscriptionStartedOn) : null,
-          anticipatedGoLiveDate: anticipatedGoLiveDate ? new Date(anticipatedGoLiveDate) : null,
           renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-          agreementDocUrl: agreementDocUrl || null,
-          phSalesContact: phSalesContact || null,
-          modulesPurchased: modulesPurchased || null,
-          modulesNotAdopted: modulesNotAdopted || null,
-          modulesNotAdoptedReason: modulesNotAdoptedReason || null,
-          // Sales handoff should not directly assign the account owner.
-          csmId: null,
+          csmId: csmId || null,
           customData: JSON.stringify(customData || {}),
           createdAt: new Date(),
         }).returning();
@@ -1890,7 +1743,7 @@ async function startServer() {
         id: crypto.randomUUID(),
         accountId,
         accountName,
-        handoffOwnerId: recommendedCsmId,
+        handoffOwnerId: csmId || null,
         dealType: dealType || 'new',
         contractValue: String(arr || 0),
         notes: notes || null,
@@ -2006,7 +1859,6 @@ async function startServer() {
   app.get("/api/tasks", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
-      const { priority, accountId, status } = req.query as Record<string, string | undefined>;
       await runAutomationSweepForUser(user.id, user.role);
 
       const rows = user.role === 'admin'
@@ -2050,13 +1902,7 @@ async function startServer() {
           .where(or(eq(tasks.assignedTo, user.id), eq(accounts.csmId, user.id)))
           .orderBy(desc(tasks.createdAt));
 
-      const filtered = rows.filter((task: any) => {
-        if (priority && task.priority !== priority) return false;
-        if (accountId && task.accountId !== accountId) return false;
-        if (status && task.status !== status) return false;
-        return true;
-      });
-      res.json(filtered);
+      res.json(rows);
     } catch (err) {
       console.error("Error fetching tasks:", err);
       res.status(500).json({ error: "Failed to fetch tasks" });
@@ -2101,30 +1947,6 @@ async function startServer() {
     } catch (err) {
       console.error("Error updating task:", err);
       res.status(500).json({ error: "Failed to update task" });
-    }
-  });
-
-  app.post("/api/tasks/:id/archive", authenticate, async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const [task] = await db.select().from(tasks).where(eq(tasks.id, req.params.id)).limit(1);
-      if (!task) return res.status(404).json({ error: "Task not found" });
-      if (task.status !== 'Completed') {
-        return res.status(400).json({ error: "Only completed tasks can be archived" });
-      }
-
-      if (user.role !== 'admin') {
-        const canAccess = task.assignedTo === user.id || task.createdBy === user.id;
-        if (!canAccess) return res.status(403).json({ error: "Forbidden" });
-      }
-
-      await db.update(tasks)
-        .set({ status: 'Archived', updatedAt: new Date() })
-        .where(eq(tasks.id, req.params.id));
-      res.json({ success: true });
-    } catch (err) {
-      console.error("Error archiving task:", err);
-      res.status(500).json({ error: "Failed to archive task" });
     }
   });
 
@@ -2381,48 +2203,12 @@ async function startServer() {
           name: a.name, arr: `$${(Number(a.arr || 0) / 1000).toFixed(0)}k`,
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
-
-      const scopedAccountIds = myAccounts.map(a => a.id);
-      const scopedChurn = scopedAccountIds.length === 0
-        ? []
-        : await db.select({
-            churnDate: churnRecords.churnDate,
-          })
-          .from(churnRecords)
-          .where(inArray(churnRecords.accountId, scopedAccountIds));
-
-      const quarterBuckets: Record<string, number> = {};
-      for (const item of scopedChurn) {
-        if (!item.churnDate) continue;
-        const d = new Date(item.churnDate);
-        const q = Math.floor(d.getUTCMonth() / 3) + 1;
-        const key = `${d.getUTCFullYear()}-Q${q}`;
-        quarterBuckets[key] = (quarterBuckets[key] || 0) + 1;
-      }
-      const parseQuarter = (key: string) => {
-        const [yearStr, quarterStr] = key.split('-Q');
-        return { year: Number(yearStr), quarter: Number(quarterStr) };
-      };
-      const churnTrend = Object.entries(quarterBuckets)
-        .sort(([a], [b]) => {
-          const pa = parseQuarter(a);
-          const pb = parseQuarter(b);
-          if (pa.year !== pb.year) return pa.year - pb.year;
-          return pa.quarter - pb.quarter;
-        })
-        .slice(-6)
-        .map(([key, count]) => {
-          const parsed = parseQuarter(key);
-          return { quarter: `Q${parsed.quarter} ${parsed.year}`, churn: count };
-        });
-
       res.json({
         totalAccounts: myAccounts.length,
         totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
         avgHealth: `${avgHealth}%`,
         healthData,
         atRisk,
-        churnTrend,
         automatedTasks,
         notifications: unreadNotifications,
       });

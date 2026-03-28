@@ -23,11 +23,6 @@ import Contacts from './pages/Contacts';
 import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
 import SalesHandoffForm from './pages/SalesHandoffForm';
 import PublicForm from './pages/PublicForm';
-import PersonaSetup from './pages/PersonaSetup';
-import PlaybookSetup from './pages/PlaybookSetup';
-import PortalAdmin from './pages/PortalAdmin';
-import CustomerPortal from './pages/CustomerPortal';
-import Tickets from './pages/Tickets';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -69,7 +64,6 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
-          <Route path="/portal" element={<CustomerPortal />} />
           {isEmpty ? (
             <>
               <Route path="/signup" element={<Signup />} />
@@ -85,8 +79,6 @@ export default function App() {
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/contacts" element={<Contacts />} />
-                <Route path="/settings/personas" element={<PersonaSetup />} />
-                <Route path="/settings/playbooks" element={<PlaybookSetup />} />
                 <Route path="/forms/customer-feedback" element={<CustomerFeedbackForm />} />
                 <Route path="/forms/sales-handoff" element={<SalesHandoffForm />} />
                 <Route path="/onboarding" element={<Onboarding />} />
@@ -96,7 +88,6 @@ export default function App() {
                 <Route path="/goals" element={<Goals />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/tasks" element={<Tasks />} />
-                <Route path="/tickets" element={<Tickets />} />
                 <Route path="/change-password" element={<ChangePassword />} />
 
                 {/* Admin Routes */}
