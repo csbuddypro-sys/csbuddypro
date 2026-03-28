@@ -131,6 +131,16 @@ export const playbookConfig = pgTable("playbook_config", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const aiConfig = pgTable("ai_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: text("provider").default("openai").notNull(), // openai, gemini
+  model: text("model").default("gpt-4o-mini").notNull(),
+  apiKey: text("api_key"),
+  isActive: boolean("is_active").default(false).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const fieldConfig = pgTable("field_config", {
   id: uuid("id").primaryKey().defaultRandom(),
   fieldKey: text("field_key").notNull().unique(),

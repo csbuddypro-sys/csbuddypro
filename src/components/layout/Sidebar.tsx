@@ -22,7 +22,10 @@ import {
   MessageSquarePlus,
   UsersRound,
   Workflow,
-  Ticket
+  Ticket,
+  BrainCircuit,
+  Bot,
+  DatabaseZap
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import BrandLogo from '../BrandLogo';
@@ -43,6 +46,8 @@ const navItems = [
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
   { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
   { icon: Ticket, label: 'Tickets', path: '/tickets' },
+  { icon: BrainCircuit, label: 'AI Prioritization', path: '/insights/ai-prioritization' },
+  { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
 ];
 
 const adminItems = [
@@ -51,6 +56,7 @@ const adminItems = [
   { icon: Activity, label: 'Health Config', path: '/admin/health-config' },
   { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
   { icon: Users, label: 'Portal Setup', path: '/admin/portal' },
+  { icon: Bot, label: 'AI Config', path: '/admin/ai-config' },
 ];
 
 export default function Sidebar() {

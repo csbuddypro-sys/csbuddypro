@@ -28,6 +28,9 @@ import PlaybookSetup from './pages/PlaybookSetup';
 import PortalAdmin from './pages/PortalAdmin';
 import CustomerPortal from './pages/CustomerPortal';
 import Tickets from './pages/Tickets';
+import AIPrioritization from './pages/AIPrioritization';
+import AdminAISettings from './pages/AdminAISettings';
+import FormSubmissions from './pages/FormSubmissions';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -97,6 +100,8 @@ export default function App() {
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/tickets" element={<Tickets />} />
+                <Route path="/insights/ai-prioritization" element={<AIPrioritization />} />
+                <Route path="/forms/submissions" element={<FormSubmissions />} />
                 <Route path="/change-password" element={<ChangePassword />} />
 
                 {/* Admin Routes */}
@@ -105,6 +110,7 @@ export default function App() {
                 <Route path="/admin/health-config" element={<AdminHealthConfig />} />
                 <Route path="/admin/field-config" element={<AdminFieldConfig />} />
                 <Route path="/admin/portal" element={<PortalAdmin />} />
+                <Route path="/admin/ai-config" element={<AdminAISettings />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

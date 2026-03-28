@@ -8,7 +8,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
-  portalUsers, supportTickets, portalQuickLinks } from './src/db/schema';
+  portalUsers, supportTickets, portalQuickLinks, aiConfig } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -994,6 +994,26 @@ async function startServer() {
       eq(fieldConfig.section, 'accounts')
     ));
     const results = { created: 0, updated: 0, errors: [] as string[], failedRows: [] as any[] };
+    const isValidUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    const parseDateOrNull = (raw: any, fieldLabel: string) => {
+      if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+
+      // Support Excel serial dates (e.g. 45291)
+      if (/^\d+(\.\d+)?$/.test(String(raw).trim())) {
+        const serial = Number(raw);
+        if (Number.isFinite(serial) && serial > 0) {
+          const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+          const asDate = new Date(excelEpoch.getTime() + Math.round(serial) * 24 * 60 * 60 * 1000);
+          if (!Number.isNaN(asDate.getTime())) return asDate;
+        }
+      }
+
+      const parsed = new Date(raw);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new Error(`Invalid date in "${fieldLabel}": "${raw}"`);
+      }
+      return parsed;
+    };
 
     try {
       for (const row of data) {
@@ -1023,11 +1043,11 @@ async function startServer() {
             location:                row['Location']                  || null,
             employees:               row['Total Employees']           ? Number(row['Total Employees']) : null,
             billingCycle:            row['Billing Cycle']             || null,
-            contractSignedDate:      row['Contract Signed Date']      ? new Date(row['Contract Signed Date']) : null,
-            paymentReceivedDate:     row['Payment Received Date']     ? new Date(row['Payment Received Date']) : null,
-            subscriptionStartedOn:   row['Subscription Started On']   ? new Date(row['Subscription Started On']) : null,
-            anticipatedGoLiveDate:   row['Anticipated Go Live Date']  ? new Date(row['Anticipated Go Live Date']) : null,
-            renewalDate:             row['Subscription Renewal On']   ? new Date(row['Subscription Renewal On']) : new Date(Date.now() + 365*24*60*60*1000),
+            contractSignedDate:      parseDateOrNull(row['Contract Signed Date'], 'Contract Signed Date'),
+            paymentReceivedDate:     parseDateOrNull(row['Payment Received Date'], 'Payment Received Date'),
+            subscriptionStartedOn:   parseDateOrNull(row['Subscription Started On'], 'Subscription Started On'),
+            anticipatedGoLiveDate:   parseDateOrNull(row['Anticipated Go Live Date'], 'Anticipated Go Live Date'),
+            renewalDate:             parseDateOrNull(row['Subscription Renewal On'], 'Subscription Renewal On') || new Date(Date.now() + 365*24*60*60*1000),
             agreementDocUrl:         row['Agreement Doc URL']         || null,
             phSalesContact:          row['PH Sales Contact']          || null,
             modulesPurchased:        row['Modules Purchased']         || null,
@@ -1054,6 +1074,9 @@ async function startServer() {
           let accountId: string;
 
           if (existingId) {
+            if (!isValidUuid(String(existingId))) {
+              throw new Error(`Invalid ID (Optional for update) UUID: "${existingId}"`);
+            }
             await db.update(accounts).set(accountData).where(eq(accounts.id, existingId));
             accountId = existingId;
             results.updated++;
@@ -1916,6 +1939,98 @@ async function startServer() {
     }
   });
 
+  app.get("/api/forms/submissions/sales-handoff", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const scopedAccountIds = user.role === 'admin'
+        ? null
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: salesHandoffs.id,
+            accountId: salesHandoffs.accountId,
+            accountName: salesHandoffs.accountName,
+            dealType: salesHandoffs.dealType,
+            contractValue: salesHandoffs.contractValue,
+            notes: salesHandoffs.notes,
+            createdAt: salesHandoffs.createdAt,
+            createdByName: users.name,
+          }).from(salesHandoffs).leftJoin(users, eq(salesHandoffs.createdBy, users.id)).orderBy(desc(salesHandoffs.createdAt))
+        : (scopedAccountIds && scopedAccountIds.length > 0
+            ? await db.select({
+                id: salesHandoffs.id,
+                accountId: salesHandoffs.accountId,
+                accountName: salesHandoffs.accountName,
+                dealType: salesHandoffs.dealType,
+                contractValue: salesHandoffs.contractValue,
+                notes: salesHandoffs.notes,
+                createdAt: salesHandoffs.createdAt,
+                createdByName: users.name,
+              }).from(salesHandoffs)
+                .leftJoin(users, eq(salesHandoffs.createdBy, users.id))
+                .where(inArray(salesHandoffs.accountId, scopedAccountIds))
+                .orderBy(desc(salesHandoffs.createdAt))
+            : []);
+
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch sales handoff submissions" });
+    }
+  });
+
+  app.get("/api/forms/submissions/customer-feedback", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const scopedAccountIds = user.role === 'admin'
+        ? null
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: customerFeedback.id,
+            accountId: customerFeedback.accountId,
+            accountName: accounts.name,
+            csat: customerFeedback.csat,
+            nps: customerFeedback.nps,
+            feedback: customerFeedback.feedback,
+            createdAt: customerFeedback.createdAt,
+            submittedByName: users.name,
+          })
+          .from(customerFeedback)
+          .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+          .leftJoin(users, eq(customerFeedback.submittedBy, users.id))
+          .orderBy(desc(customerFeedback.createdAt))
+        : (scopedAccountIds && scopedAccountIds.length > 0
+            ? await db.select({
+                id: customerFeedback.id,
+                accountId: customerFeedback.accountId,
+                accountName: accounts.name,
+                csat: customerFeedback.csat,
+                nps: customerFeedback.nps,
+                feedback: customerFeedback.feedback,
+                createdAt: customerFeedback.createdAt,
+                submittedByName: users.name,
+              })
+              .from(customerFeedback)
+              .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+              .leftJoin(users, eq(customerFeedback.submittedBy, users.id))
+              .where(inArray(customerFeedback.accountId, scopedAccountIds))
+              .orderBy(desc(customerFeedback.createdAt))
+            : []);
+
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch customer feedback submissions" });
+    }
+  });
+
   app.post("/api/accounts/:id/lifecycle-event", authenticate, async (req, res) => {
     try {
       const { eventType, arrImpact, notes } = req.body; // upsell, cross_sell, churn, onboarding_complete
@@ -2228,6 +2343,159 @@ async function startServer() {
       createdAt: new Date(),
     }).returning();
     res.json(row);
+  });
+
+  app.get("/api/admin/ai-config", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const [cfg] = await db.select().from(aiConfig).orderBy(desc(aiConfig.updatedAt)).limit(1);
+      if (!cfg) return res.json({ provider: 'openai', model: 'gpt-4o-mini', apiKey: '', isActive: false });
+      res.json({
+        provider: cfg.provider,
+        model: cfg.model,
+        apiKey: cfg.apiKey || '',
+        isActive: cfg.isActive,
+      });
+    } catch {
+      res.status(500).json({ error: "Failed to fetch AI config" });
+    }
+  });
+
+  app.post("/api/admin/ai-config", authenticate, isAdmin, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { provider, model, apiKey, isActive } = req.body || {};
+      const [saved] = await db.insert(aiConfig).values({
+        id: crypto.randomUUID(),
+        provider: provider || 'openai',
+        model: model || 'gpt-4o-mini',
+        apiKey: apiKey || '',
+        isActive: Boolean(isActive && apiKey),
+        updatedBy: user.id,
+        updatedAt: new Date(),
+      }).returning();
+      res.json({
+        provider: saved.provider,
+        model: saved.model,
+        apiKey: saved.apiKey || '',
+        isActive: saved.isActive,
+      });
+    } catch {
+      res.status(500).json({ error: "Failed to save AI config" });
+    }
+  });
+
+  app.get("/api/ai/prioritization", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const [cfg] = await db.select().from(aiConfig).orderBy(desc(aiConfig.updatedAt)).limit(1);
+
+      const assignedAccountIds = user.role === 'admin'
+        ? []
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const scopedAccounts = user.role === 'admin'
+        ? await db.select().from(accounts)
+        : (assignedAccountIds.length > 0
+            ? await db.select().from(accounts).where(inArray(accounts.id, assignedAccountIds))
+            : []);
+
+      const feedbackRows = scopedAccounts.length === 0
+        ? []
+        : await db.select().from(customerFeedback).where(inArray(customerFeedback.accountId, scopedAccounts.map(a => a.id)));
+      const interactionRows = scopedAccounts.length === 0
+        ? []
+        : await db.select().from(interactions).where(inArray(interactions.accountId, scopedAccounts.map(a => a.id)));
+
+      const latestNpsByAccount = new Map<string, number>();
+      for (const f of feedbackRows) {
+        if (f.nps === null || f.nps === undefined) continue;
+        if (latestNpsByAccount.get(f.accountId) === undefined) latestNpsByAccount.set(f.accountId, Number(f.nps));
+      }
+
+      const latestInteractionByAccount = new Map<string, string>();
+      for (const i of interactionRows) {
+        if (!latestInteractionByAccount.get(i.accountId)) {
+          latestInteractionByAccount.set(i.accountId, `${i.type || 'interaction'}: ${i.notes || i.nextAction || ''}`.trim());
+        }
+      }
+
+      const now = new Date();
+      const dayMs = 1000 * 60 * 60 * 24;
+      const baseCandidates = scopedAccounts.map((a) => {
+        const renewalDays = a.renewalDate ? Math.ceil((new Date(a.renewalDate).getTime() - now.getTime()) / dayMs) : null;
+        const nps = latestNpsByAccount.get(a.id);
+        let score = 0;
+        score += Math.max(0, 100 - Number(a.health || 0));
+        if (a.churnRisk) score += 25;
+        if (renewalDays !== null && renewalDays <= 60) score += 20;
+        if (nps !== undefined && nps <= 6) score += 20;
+        return {
+          accountId: a.id,
+          accountName: a.name,
+          health: Number(a.health || 0),
+          arr: Number(a.arr || 0),
+          renewalInDays: renewalDays,
+          nps: nps ?? null,
+          notes: String(a.notes || ''),
+          latestInteraction: latestInteractionByAccount.get(a.id) || '',
+          heuristicScore: score,
+        };
+      }).sort((a, b) => b.heuristicScore - a.heuristicScore);
+
+      const aiEnabled = Boolean(cfg?.isActive && cfg?.apiKey);
+      if (!aiEnabled) {
+        return res.json({
+          aiEnabled: false,
+          provider: cfg?.provider || null,
+          items: baseCandidates.slice(0, 10).map((x) => ({
+            ...x,
+            priorityReason: 'Heuristic priority based on health, churn risk, renewal proximity, and NPS.',
+          })),
+        });
+      }
+
+      // Optional AI call. If it fails, we preserve heuristic output.
+      let items = baseCandidates.slice(0, 10).map((x) => ({
+        ...x,
+        priorityReason: 'AI enabled; heuristic fallback used.',
+      }));
+      if (cfg.provider === 'openai') {
+        try {
+          const prompt = `Rank these customer accounts by priority for CSM intervention. Return JSON object with key items: [{accountId, priorityReason}]. Data: ${JSON.stringify(baseCandidates.slice(0, 15))}`;
+          const response = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cfg.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: cfg.model || 'gpt-4o-mini',
+              messages: [{ role: 'user', content: prompt }],
+              temperature: 0.2,
+              response_format: { type: 'json_object' },
+            }),
+          });
+          const json: any = await response.json();
+          const content = json?.choices?.[0]?.message?.content;
+          const parsed = content ? JSON.parse(content) : null;
+          const ranked: Array<{ accountId: string; priorityReason: string }> = parsed?.items || [];
+          const reasonMap = new Map(ranked.map((r) => [r.accountId, r.priorityReason]));
+          items = baseCandidates.slice(0, 10).map((x) => ({
+            ...x,
+            priorityReason: reasonMap.get(x.accountId) || x.notes || 'AI reason unavailable.',
+          }));
+        } catch {
+          // noop, fallback already prepared
+        }
+      }
+
+      res.json({ aiEnabled: true, provider: cfg.provider, items });
+    } catch {
+      res.status(500).json({ error: "Failed to generate AI prioritization" });
+    }
   });
 
   app.get("/api/admin/stats", authenticate, isAdmin, async (req, res) => {
