@@ -53,7 +53,7 @@ async function startServer() {
     next();
   };
 
-  const authenticatePortal = (req: any, res: any, next: any) => {
+  function authenticatePortal(req: any, res: any, next: any) {
     const token = req.cookies.portal_session;
     if (!token) return res.status(401).json({ error: "Unauthorized" });
     try {
@@ -64,7 +64,7 @@ async function startServer() {
     } catch {
       return res.status(401).json({ error: "Unauthorized" });
     }
-  };
+  }
 
   const logHealthPoint = async ({
     accountId,
