@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   Search, 
   Filter, 
@@ -11,24 +11,50 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+const DEFAULT_TABLE_FIELDS = [
+  { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
+  { id: 'default-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'select' },
+  { id: 'default-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
+  { id: 'default-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'currency' },
+  { id: 'default-csmName', fieldKey: 'csmName', fieldLabel: 'CSM', fieldType: 'text' },
+  { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
+];
+
 export default function AccountTable({ accounts, loading }: { accounts: any[], loading: boolean }) {
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
   const [configLoading, setConfigLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [openMenuAccountId, setOpenMenuAccountId] = useState<string | number | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     fetch('/api/field-config')
       .then(res => res.json())
       .then(configData => {
         if (Array.isArray(configData)) {
-          setFieldConfig(configData.filter((f: any) => f.showInTable && f.isActive));
+          const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive);
+          setFieldConfig(visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS);
+        } else {
+          setFieldConfig(DEFAULT_TABLE_FIELDS);
         }
         setConfigLoading(false);
       })
       .catch(err => {
         console.error('Error fetching field config:', err);
+        setFieldConfig(DEFAULT_TABLE_FIELDS);
         setConfigLoading(false);
       });
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setOpenMenuAccountId(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   const getHealthIcon = (score: number) => {
@@ -162,16 +188,46 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
                     </td>
                   ))}
                   <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="relative flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                       <Link 
                         to={`/accounts/${account.id}`}
                         className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-primary transition-colors"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open in new tab"
                       >
                         <ExternalLink className="w-4 h-4" />
                       </Link>
-                      <button className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors">
+                      <button
+                        className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors"
+                        onClick={() => setOpenMenuAccountId(openMenuAccountId === account.id ? null : account.id)}
+                        aria-label={`More actions for ${account.name}`}
+                      >
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
+                      {openMenuAccountId === account.id && (
+                        <div
+                          ref={menuRef}
+                          className="absolute mt-24 w-48 rounded-lg border border-zinc-200 bg-white shadow-lg z-20 overflow-hidden"
+                        >
+                          <Link
+                            to={`/accounts/${account.id}`}
+                            className="block px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                            onClick={() => setOpenMenuAccountId(null)}
+                          >
+                            Open account
+                          </Link>
+                          <Link
+                            to={`/accounts/${account.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                            onClick={() => setOpenMenuAccountId(null)}
+                          >
+                            Open in new tab
+                          </Link>
+                        </div>
+                      )}
                     </div>
                   </td>
                 </tr>
