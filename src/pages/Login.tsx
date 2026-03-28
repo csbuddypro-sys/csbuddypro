@@ -3,6 +3,7 @@ import { useAuth } from '../auth';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { LogIn, Loader2 } from 'lucide-react';
+import BrandLogo from '../components/BrandLogo';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -37,11 +38,7 @@ export default function Login() {
         className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-zinc-200 p-8"
       >
         <div className="flex flex-col items-center mb-8">
-          <img 
-            src="https://i.postimg.cc/PJ9NGTMR/CSBuddy-Pro-(1).png" 
-            alt="CSBuddyPro" 
-            className="h-16 w-auto object-contain mx-auto mb-6" 
-          />
+          <BrandLogo className="h-16 w-auto object-contain mx-auto mb-6" />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
