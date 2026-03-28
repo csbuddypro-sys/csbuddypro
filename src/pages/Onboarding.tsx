@@ -70,17 +70,17 @@ export default function Onboarding() {
       const data = await res.json();
       if (!Array.isArray(data)) return;
 
-      // Filter accounts that are in an onboarding-related status
-      const onboardingStatuses = [
-        'Onboarding started',
-        'Onboarding completed',
-        'Self onboarding',
-        'Kickoff Pending', 'Onboarding in Progress', 'Kickoff Done',
-        'Go-Live Pending',
-      ];
-      const filtered = data.filter((a: any) =>
-        onboardingStatuses.includes(a.status)
-      );
+      // Filter accounts that are in onboarding-related statuses (supports legacy + custom labels)
+      const filtered = data.filter((a: any) => {
+        const normalizedStatus = String(a.status || '').toLowerCase().trim();
+        return (
+          normalizedStatus === 'onboarding' ||
+          normalizedStatus.includes('onboarding') ||
+          normalizedStatus.includes('kickoff') ||
+          normalizedStatus.includes('go-live') ||
+          normalizedStatus.includes('go live')
+        );
+      });
 
       // Fetch onboarding detail for each account
       const details = await Promise.all(

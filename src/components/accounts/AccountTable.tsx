@@ -9,7 +9,16 @@ import {
   ShieldAlert,
   Shield
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+
+const DEFAULT_TABLE_FIELDS = [
+  { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
+  { id: 'default-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'select' },
+  { id: 'default-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
+  { id: 'default-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'currency' },
+  { id: 'default-csmName', fieldKey: 'csmName', fieldLabel: 'CSM', fieldType: 'text' },
+  { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
+];
 
 const DEFAULT_TABLE_FIELDS = [
   { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
@@ -21,6 +30,7 @@ const DEFAULT_TABLE_FIELDS = [
 ];
 
 export default function AccountTable({ accounts, loading }: { accounts: any[], loading: boolean }) {
+  const navigate = useNavigate();
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
   const [configLoading, setConfigLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -264,15 +274,15 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
                   ))}
                   <td className="px-6 py-4 text-right">
                     <div className="relative flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Link 
-                        to={`/accounts/${account.id}`}
+                      <a
+                        href={`/accounts/${account.id}`}
                         className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-primary transition-colors"
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Open in new tab"
                       >
                         <ExternalLink className="w-4 h-4" />
-                      </Link>
+                      </a>
                       <button
                         className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors"
                         onClick={() => setOpenMenuAccountId(openMenuAccountId === account.id ? null : account.id)}
@@ -285,22 +295,22 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
                           ref={menuRef}
                           className="absolute mt-24 w-48 rounded-lg border border-zinc-200 bg-white shadow-lg z-20 overflow-hidden"
                         >
-                          <Link
-                            to={`/accounts/${account.id}`}
-                            className="block px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
-                            onClick={() => setOpenMenuAccountId(null)}
+                          <button
+                            type="button"
+                            className="block w-full text-left px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                            onClick={() => { setOpenMenuAccountId(null); navigate(`/accounts/${account.id}`); }}
                           >
                             Open account
-                          </Link>
-                          <Link
-                            to={`/accounts/${account.id}`}
+                          </button>
+                          <a
+                            href={`/accounts/${account.id}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="block px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
                             onClick={() => setOpenMenuAccountId(null)}
                           >
                             Open in new tab
-                          </Link>
+                          </a>
                         </div>
                       )}
                     </div>
