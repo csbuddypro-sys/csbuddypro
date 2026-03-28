@@ -4,11 +4,12 @@ import {
   Users, 
   DollarSign, 
   TrendingDown, 
-  Activity, 
   AlertTriangle, 
-  Plus,
   Calendar,
-  Heart
+  Heart,
+  Bell,
+  ListTodo,
+  Activity
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
@@ -113,9 +114,9 @@ export default function Dashboard() {
         <MetricCard
   title="NRR"
   value={stats.nrr ?? 100}
-  change={0}
+  change="+0%"
   trend="up"
-  icon="Activity"
+  icon={Activity}
   color="primary"
 />
       </div>
@@ -154,7 +155,7 @@ export default function Dashboard() {
             <h2 className="text-lg font-bold text-zinc-900">Quarterly Churn Trend</h2>
             <TrendingDown className="w-5 h-5 text-zinc-400" />
           </div>
-          <ChurnChart />
+          <ChurnChart data={stats.churnTrend || []} />
         </div>
       </div>
 
@@ -206,6 +207,81 @@ export default function Dashboard() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <ListTodo className="w-5 h-5 text-primary" />
+              Auto-Generated Tasks
+            </h2>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
+              {stats.automatedTasks?.length ?? 0}
+            </span>
+          </div>
+          <div className="divide-y divide-zinc-100">
+            {(stats.automatedTasks ?? []).length === 0 && (
+              <div className="p-6 text-sm text-zinc-500">No automated tasks right now.</div>
+            )}
+            {(stats.automatedTasks ?? []).map((task: any) => (
+              <div key={task.id} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-zinc-900">{task.title}</p>
+                    <p className="text-sm text-zinc-600 mt-1">{task.accountName}</p>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      Due {new Date(task.dueDate).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                    task.priority === 'High'
+                      ? 'bg-secondary/15 text-secondary'
+                      : 'bg-primary/10 text-primary'
+                  }`}>
+                    {task.priority}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <Bell className="w-5 h-5 text-secondary" />
+              Notifications
+            </h2>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-secondary/15 text-secondary">
+              {stats.notifications?.length ?? 0}
+            </span>
+          </div>
+          <div className="divide-y divide-zinc-100">
+            {(stats.notifications ?? []).length === 0 && (
+              <div className="p-6 text-sm text-zinc-500">No notifications at the moment.</div>
+            )}
+            {(stats.notifications ?? []).map((notification: any) => (
+              <div key={notification.id} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-zinc-900">{notification.message}</p>
+                    <p className="text-sm text-zinc-600 mt-1">{notification.accountName}</p>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                    notification.severity === 'critical'
+                      ? 'bg-rose-100 text-rose-700'
+                      : notification.severity === 'warning'
+                        ? 'bg-secondary/15 text-secondary'
+                        : 'bg-primary/10 text-primary'
+                  }`}>
+                    {notification.severity}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
