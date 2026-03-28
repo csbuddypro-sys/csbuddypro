@@ -9,16 +9,7 @@ import {
   ShieldAlert,
   Shield
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-
-const DEFAULT_TABLE_FIELDS = [
-  { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
-  { id: 'default-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'select' },
-  { id: 'default-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
-  { id: 'default-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'currency' },
-  { id: 'default-csmName', fieldKey: 'csmName', fieldLabel: 'CSM', fieldType: 'text' },
-  { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
-];
+import { useNavigate } from 'react-router-dom';
 
 const DEFAULT_TABLE_FIELDS = [
   { id: 'default-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
