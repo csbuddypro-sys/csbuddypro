@@ -4,7 +4,7 @@ import {
   ArrowLeft, Edit2, Save, X, Plus, Trash2, Phone, Mail,
   User, Building2, Calendar, DollarSign, Activity, Heart,
   TrendingUp, AlertTriangle, CheckCircle2, Clock, FileText,
-  ChevronDown, ChevronUp, Users, Shield, RefreshCw
+  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase
 } from 'lucide-react';
 import { 
   useState, 
@@ -14,6 +14,34 @@ import {
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import InteractionLog from '../components/InteractionLog';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+
+const CRM_CONTACT_ROLES = [
+  { key: 'decision_maker', label: 'Decision Maker' },
+  { key: 'champion', label: 'Champion' },
+  { key: 'billing_contact', label: 'Billing Contact' },
+  { key: 'technical_admin', label: 'Technical Admin' },
+  { key: 'end_user_lead', label: 'End User Lead' },
+];
+
+const DEFAULT_DETAIL_FIELDS = [
+  { id: 'detail-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-mrr', fieldKey: 'mrr', fieldLabel: 'MRR', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-renewalDate', fieldKey: 'renewalDate', fieldLabel: 'Renewal Date', fieldType: 'date', isCustom: false, section: 'accounts' },
+];
+
+const normalizeTier = (tier: any) => {
+  const value = String(tier || '').toLowerCase().trim();
+  if (value === 'new' || value === 'bronze') return 'Bronze';
+  if (value === 'renewal' || value === 'silver') return 'Silver';
+  if (value === 'expansion' || value === 'gold') return 'Gold';
+  if (value === 'enterprise' || value === 'platinum') return 'Platinum';
+  return 'Bronze';
+};
 
 // Main Component
 export default function AccountDetail() {
@@ -31,10 +59,12 @@ export default function AccountDetail() {
   const [editForm, setEditForm] = useState<any>({});
   const [expandedContacts, setExpandedContacts] = useState<string[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const [healthTimeline, setHealthTimeline] = useState<any[]>([]);
+  const [currencyCode, setCurrencyCode] = useState('USD');
 
   const fetchData = useCallback(async () => {
     try {
-      const [accountRes, breakdownRes, assignmentsRes, contactsRes, configRes, csmsRes, meRes, activityRes] = await Promise.all([
+      const [accountRes, breakdownRes, assignmentsRes, contactsRes, configRes, csmsRes, meRes, activityRes, historyRes] = await Promise.all([
         fetch(`/api/accounts/${id}`),
         fetch(`/api/accounts/${id}/health-breakdown`),
         fetch(`/api/accounts/${id}/assignments`),
@@ -42,7 +72,8 @@ export default function AccountDetail() {
         fetch(`/api/field-config`),
         fetch(`/api/csm-users`),
         fetch(`/api/me`),
-        fetch(`/api/accounts/${id}/activity`)
+        fetch(`/api/accounts/${id}/activity`),
+        fetch(`/api/accounts/${id}/health-history`)
       ]);
 
       if (accountRes.ok)     setAccount(await accountRes.json());
@@ -53,6 +84,7 @@ export default function AccountDetail() {
       if (csmsRes.ok)        { const d = await csmsRes.json();        if (Array.isArray(d)) setCsms(d); }
       if (meRes.ok)          setCurrentUser(await meRes.json());
       if (activityRes.ok)    { const d = await activityRes.json();    if (Array.isArray(d)) setActivityLogs(d); }
+      if (historyRes.ok)     { const d = await historyRes.json();     if (Array.isArray(d)) setHealthTimeline(d); }
     } catch (err) {
       console.error('Error fetching account data:', err);
     } finally {
@@ -61,6 +93,20 @@ export default function AccountDetail() {
   }, [id]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    fetch('/api/currency-config')
+      .then((res) => res.json())
+      .then((data) => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
+      .catch(() => setCurrencyCode('USD'));
+  }, []);
+
+  const formatMoney = (value: number) => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode, maximumFractionDigits: 0 }).format(Number(value || 0));
+    } catch {
+      return `$${Number(value || 0).toLocaleString()}`;
+    }
+  };
 
   const customData: Record<string, any> = useMemo(() => {
     try { return JSON.parse(account?.customData || '{}'); }
@@ -68,7 +114,7 @@ export default function AccountDetail() {
   }, [account]);
 
   const customFieldDefs = useMemo(
-    () => fieldConfig.filter(f => f.isCustom && f.showInDetail && f.isActive),
+    () => fieldConfig.filter(f => f.isCustom && f.showInDetail && f.isActive && (f.section || 'accounts') === 'accounts'),
     [fieldConfig]
   );
 
@@ -144,14 +190,15 @@ export default function AccountDetail() {
   };
 
   const renderField = (field: any, isEdit = false) => {
-    const isCustom = field.section === 'Custom';
+    const isCustom = !!field.isCustom;
     const value = isCustom
       ? (isEdit ? editForm.customData?.[field.fieldKey] : customData[field.fieldKey])
       : (isEdit ? editForm[field.fieldKey] : account[field.fieldKey]);
 
     if (!isEdit) {
       if (field.fieldType === 'date') return value ? new Date(value).toLocaleDateString() : '-';
-      if (field.fieldKey === 'arr' || field.fieldKey === 'mrr') return `$${Number(value || 0).toLocaleString()}`;
+      if (field.fieldKey === 'tier') return normalizeTier(value);
+      if (field.fieldKey === 'arr' || field.fieldKey === 'mrr') return formatMoney(Number(value || 0));
       if (field.fieldType === 'url' && value) return (
         <a
           href={value.startsWith('http') ? value : `https://${value}`}
@@ -274,6 +321,14 @@ export default function AccountDetail() {
     );
   }
 
+  const healthTimelineData = useMemo(() => {
+    return (healthTimeline || []).map((point: any) => ({
+      ...point,
+      label: new Date(point.createdAt).toLocaleDateString(),
+      health: Number(point.health),
+    }));
+  }, [healthTimeline]);
+
   // Early exits
   if (loading) {
     return (
@@ -301,7 +356,7 @@ export default function AccountDetail() {
   const canLogInteraction = isAdmin || !!myAssignment; // all assigned CSMs can log
 
   const getAssignment = (role: string) => assignments.find(a => a.roleType === role);
-  const getContact = (type: string) => contacts.find(c => c.contactType === type);
+  const getContact = (type: string) => contacts.find(c => (c.contactType || '').toLowerCase() === type.toLowerCase());
 
   const actionItems = (() => {
     const items: { label: string; type: 'info' | 'warning' | 'danger' }[] = [];
@@ -325,7 +380,20 @@ export default function AccountDetail() {
     return items;
   })();
 
-  const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail);
+  const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail && (f.section || 'accounts') === 'accounts');
+  const effectiveStandardFields = standardFields.length > 0 ? standardFields : DEFAULT_DETAIL_FIELDS;
+
+  const getHealthFactorInsight = (factorKey: string) => {
+    switch (factorKey) {
+      case 'qbr_completion': return 'Measures consistency and completion rate of QBRs.';
+      case 'module_adoption': return 'Tracks adoption depth across purchased modules.';
+      case 'renewal_proximity': return 'Scores renewal urgency and readiness by days to renewal.';
+      case 'last_login': return 'Reflects recency of customer engagement.';
+      case 'support_volume': return 'Highlights support-load friction and operational risk.';
+      case 'nps_sentiment': return 'Captures sentiment from NPS and feedback signals.';
+      default: return 'Health factor contributing to account score.';
+    }
+  };
 
   return (
     <div className="space-y-8 pb-12 relative">
@@ -340,7 +408,7 @@ export default function AccountDetail() {
             <div className="flex items-center gap-3">
               <h1 className="text-3xl font-bold text-zinc-900">{account.name}</h1>
               <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{account.status}</span>
-              <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{account.tier}</span>
+              <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{normalizeTier(account.tier)}</span>
             </div>
             <p className="text-zinc-500 mt-1">Account ID: {account.id}</p>
           </div>
@@ -381,11 +449,6 @@ export default function AccountDetail() {
                 <Users className="w-5 h-5 text-primary" />
                 CS Assignees
               </h2>
-              {isAdmin && (
-                <button className="p-1.5 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors">
-                  <History className="w-4 h-4" />
-                </button>
-              )}
             </div>
             <div className="space-y-4">
               {['Primary', 'Secondary', 'Payroll'].map(role => {
@@ -436,18 +499,18 @@ export default function AccountDetail() {
               Client Contacts
             </h2>
             <div className="space-y-3">
-              {['Primary', 'Secondary', 'HR', 'Finance'].map(type => {
-                const contact = getContact(type);
-                const isExpanded = expandedContacts.includes(type);
+              {CRM_CONTACT_ROLES.map(({ key, label }) => {
+                const contact = getContact(key);
+                const isExpanded = expandedContacts.includes(key);
                 return (
-                  <div key={type} className="border border-zinc-100 rounded-xl overflow-hidden">
-                    <button onClick={() => toggleContact(type)} className="w-full p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors">
+                  <div key={key} className="border border-zinc-100 rounded-xl overflow-hidden">
+                    <button onClick={() => toggleContact(key)} className="w-full p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors">
                       <div className="flex items-center gap-3">
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${contact ? 'bg-primary/10 text-primary' : 'bg-zinc-100 text-zinc-400'}`}>
                           <Users className="w-4 h-4" />
                         </div>
                         <div className="text-left">
-                          <p className="text-sm font-bold text-zinc-900">{type} Contact</p>
+                          <p className="text-sm font-bold text-zinc-900">{label}</p>
                           {contact && <p className="text-xs text-zinc-500">{contact.name}</p>}
                         </div>
                       </div>
@@ -460,21 +523,21 @@ export default function AccountDetail() {
                             <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-1">
                                 <label className="text-[10px] font-bold text-zinc-400 uppercase">Name</label>
-                                <input type="text" defaultValue={contact?.name} onBlur={e => handleSaveContact(type, { name: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                                <input type="text" defaultValue={contact?.name} onBlur={e => handleSaveContact(key, { name: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[10px] font-bold text-zinc-400 uppercase">Designation</label>
-                                <input type="text" defaultValue={contact?.designation} onBlur={e => handleSaveContact(type, { designation: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                                <input type="text" defaultValue={contact?.designation} onBlur={e => handleSaveContact(key, { designation: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
                               </div>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-1">
                                 <label className="text-[10px] font-bold text-zinc-400 uppercase">Email</label>
-                                <input type="email" defaultValue={contact?.email} onBlur={e => handleSaveContact(type, { email: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                                <input type="email" defaultValue={contact?.email} onBlur={e => handleSaveContact(key, { email: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[10px] font-bold text-zinc-400 uppercase">Phone</label>
-                                <input type="text" defaultValue={contact?.phone} onBlur={e => handleSaveContact(type, { phone: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                                <input type="text" defaultValue={contact?.phone} onBlur={e => handleSaveContact(key, { phone: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
                               </div>
                             </div>
                           </div>
@@ -494,7 +557,7 @@ export default function AccountDetail() {
               Account Details
             </h2>
             <div className="space-y-1">
-              {standardFields.map(field => (
+              {effectiveStandardFields.map(field => (
                 <div key={field.id} className="flex items-center justify-between py-2 border-b border-zinc-50 last:border-0">
                   <span className="text-sm text-zinc-500">{field.fieldLabel}</span>
                   <span className="text-sm font-semibold text-zinc-900">{renderField(field)}</span>
@@ -512,12 +575,13 @@ export default function AccountDetail() {
               </h2>
               <div className="space-y-1">
                 {customFieldDefs.map(field => (
-                  <CustomFieldItem
-                    key={field.fieldKey}
-                    field={field}
-                    value={customData[field.fieldKey] ?? ''}
-                    onSave={val => handleCustomFieldSave(field.fieldKey, val)}
-                  />
+                  <div key={field.fieldKey}>
+                    <CustomFieldItem
+                      field={field}
+                      value={customData[field.fieldKey] ?? ''}
+                      onSave={val => handleCustomFieldSave(field.fieldKey, val)}
+                    />
+                  </div>
                 ))}
               </div>
             </div>
@@ -542,13 +606,22 @@ export default function AccountDetail() {
                   <div key={factor.factorKey} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-zinc-600">{factor.factorLabel}</span>
-                      <span className="font-bold text-zinc-900">{factor.score}</span>
+                      <span className="font-bold text-zinc-900">
+                        {factor.score}
+                        <span className="ml-1 text-zinc-400 font-medium">({factor.weight}% weight)</span>
+                      </span>
                     </div>
                     <div className="h-1.5 bg-zinc-100 rounded-full overflow-hidden">
                       <div
                         className={`h-full rounded-full ${factor.score >= 70 ? 'bg-primary' : factor.score >= 40 ? 'bg-amber-500' : 'bg-rose-500'}`}
                         style={{ width: `${factor.score}%` }}
                       />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                      <span>{getHealthFactorInsight(factor.factorKey)}</span>
+                      <span className="font-semibold text-zinc-700">
+                        Impact: {Math.round((Number(factor.score || 0) * Number(factor.weight || 0)) / 100)}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -561,11 +634,11 @@ export default function AccountDetail() {
               <div className="grid grid-cols-2 gap-6">
                 <div className="p-4 rounded-xl bg-primary/5 border border-primary/10">
                   <p className="text-[10px] font-bold text-primary uppercase mb-1">ARR</p>
-                  <p className="text-xl font-bold text-zinc-900">${Number(account.arr).toLocaleString()}</p>
+                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.arr))}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100">
                   <p className="text-[10px] font-bold text-blue-600 uppercase mb-1">MRR</p>
-                  <p className="text-xl font-bold text-zinc-900">${Number(account.mrr).toLocaleString()}</p>
+                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.mrr))}</p>
                 </div>
                 <div className="col-span-2 space-y-3">
                   <div className="flex items-center justify-between text-sm">
@@ -581,6 +654,49 @@ export default function AccountDetail() {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Health Timeline</h2>
+                <p className="text-xs text-zinc-500">Health score trend over time for this account</p>
+              </div>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
+                {healthTimelineData.length} points
+              </span>
+            </div>
+            {healthTimelineData.length < 2 ? (
+              <p className="text-sm text-zinc-500 py-8">
+                Not enough history yet. Health snapshots will appear as updates are logged from account edits and completed QBRs.
+              </p>
+            ) : (
+              <div className="h-[280px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={healthTimelineData} margin={{ top: 10, right: 20, left: -20, bottom: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <Tooltip
+                      formatter={(value: any) => [`${value}`, 'Health']}
+                      labelFormatter={(_, payload: any) => {
+                        const point = payload?.[0]?.payload;
+                        if (!point) return '';
+                        return `${new Date(point.createdAt).toLocaleString()} • ${point.source}`;
+                      }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="health"
+                      stroke="#004360"
+                      strokeWidth={2.5}
+                      dot={{ r: 3, fill: '#ff951c' }}
+                      activeDot={{ r: 5 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
 {/* ── Key Metrics Card ── */}
 <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
@@ -756,18 +872,18 @@ export default function AccountDetail() {
                 </button>
               </div>
               <div className="p-8 space-y-8">
-                {['core', 'financials', 'notes', 'Custom'].map(section => {
-                  const sectionFields = fieldConfig.filter(f => f.section === section && f.isActive);
-                  if (sectionFields.length === 0) return null;
-                  const sectionColors: any = { core: 'border-primary', financials: 'border-blue-500', notes: 'border-amber-500', Custom: 'border-purple-500' };
-                  const sectionLabels: any = { core: 'Core Information', financials: 'Financials & Billing', notes: 'Notes & Additional Info', Custom: 'Custom Fields' };
+                {['accounts'].map(section => {
+                  const sectionFields = fieldConfig.filter(f => (f.section || 'accounts') === section && f.isActive);
+                  const effectiveSectionFields = sectionFields.length > 0 ? sectionFields : DEFAULT_DETAIL_FIELDS;
+                  const sectionColors: any = { accounts: 'border-primary' };
+                  const sectionLabels: any = { accounts: 'Account Fields' };
                   return (
                     <div key={section} className="space-y-6">
                       <h3 className={`text-sm font-bold text-zinc-900 uppercase tracking-widest border-l-4 ${sectionColors[section]} pl-3`}>
                         {sectionLabels[section]}
                       </h3>
                       <div className="grid grid-cols-2 gap-6">
-                        {sectionFields.map(field => (
+                        {effectiveSectionFields.map(field => (
                           <div key={field.id} className="space-y-1.5">
                             <label className="text-xs font-bold text-zinc-500 uppercase">
                               {field.fieldLabel}{field.isRequired && <span className="text-rose-500 ml-1">*</span>}
