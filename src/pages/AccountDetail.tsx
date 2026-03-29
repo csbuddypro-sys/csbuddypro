@@ -4,7 +4,7 @@ import {
   ArrowLeft, Edit2, Save, X, Plus, Trash2, Phone, Mail,
   User, Building2, Calendar, DollarSign, Activity, Heart,
   TrendingUp, AlertTriangle, CheckCircle2, Clock, FileText,
-  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase, History as HistoryIcon
+  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase
 } from 'lucide-react';
 import { 
   useState, 
@@ -22,6 +22,16 @@ const CRM_CONTACT_ROLES = [
   { key: 'billing_contact', label: 'Billing Contact' },
   { key: 'technical_admin', label: 'Technical Admin' },
   { key: 'end_user_lead', label: 'End User Lead' },
+];
+
+const DEFAULT_DETAIL_FIELDS = [
+  { id: 'detail-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-mrr', fieldKey: 'mrr', fieldLabel: 'MRR', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-renewalDate', fieldKey: 'renewalDate', fieldLabel: 'Renewal Date', fieldType: 'date', isCustom: false, section: 'accounts' },
 ];
 
 // Main Component
@@ -346,6 +356,19 @@ export default function AccountDetail() {
   })();
 
   const standardFields = fieldConfig.filter(f => f.isActive && !f.isCustom && f.showInDetail && (f.section || 'accounts') === 'accounts');
+  const effectiveStandardFields = standardFields.length > 0 ? standardFields : DEFAULT_DETAIL_FIELDS;
+
+  const getHealthFactorInsight = (factorKey: string) => {
+    switch (factorKey) {
+      case 'qbr_completion': return 'Measures consistency and completion rate of QBRs.';
+      case 'module_adoption': return 'Tracks adoption depth across purchased modules.';
+      case 'renewal_proximity': return 'Scores renewal urgency and readiness by days to renewal.';
+      case 'last_login': return 'Reflects recency of customer engagement.';
+      case 'support_volume': return 'Highlights support-load friction and operational risk.';
+      case 'nps_sentiment': return 'Captures sentiment from NPS and feedback signals.';
+      default: return 'Health factor contributing to account score.';
+    }
+  };
 
   return (
     <div className="space-y-8 pb-12 relative">
@@ -401,11 +424,6 @@ export default function AccountDetail() {
                 <Users className="w-5 h-5 text-primary" />
                 CS Assignees
               </h2>
-              {isAdmin && (
-                <button className="p-1.5 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors">
-                  <HistoryIcon className="w-4 h-4" />
-                </button>
-              )}
             </div>
             <div className="space-y-4">
               {['Primary', 'Secondary', 'Payroll'].map(role => {
@@ -514,7 +532,7 @@ export default function AccountDetail() {
               Account Details
             </h2>
             <div className="space-y-1">
-              {standardFields.map(field => (
+              {effectiveStandardFields.map(field => (
                 <div key={field.id} className="flex items-center justify-between py-2 border-b border-zinc-50 last:border-0">
                   <span className="text-sm text-zinc-500">{field.fieldLabel}</span>
                   <span className="text-sm font-semibold text-zinc-900">{renderField(field)}</span>
@@ -563,13 +581,22 @@ export default function AccountDetail() {
                   <div key={factor.factorKey} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-zinc-600">{factor.factorLabel}</span>
-                      <span className="font-bold text-zinc-900">{factor.score}</span>
+                      <span className="font-bold text-zinc-900">
+                        {factor.score}
+                        <span className="ml-1 text-zinc-400 font-medium">({factor.weight}% weight)</span>
+                      </span>
                     </div>
                     <div className="h-1.5 bg-zinc-100 rounded-full overflow-hidden">
                       <div
                         className={`h-full rounded-full ${factor.score >= 70 ? 'bg-primary' : factor.score >= 40 ? 'bg-amber-500' : 'bg-rose-500'}`}
                         style={{ width: `${factor.score}%` }}
                       />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                      <span>{getHealthFactorInsight(factor.factorKey)}</span>
+                      <span className="font-semibold text-zinc-700">
+                        Impact: {Math.round((Number(factor.score || 0) * Number(factor.weight || 0)) / 100)}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -822,7 +849,7 @@ export default function AccountDetail() {
               <div className="p-8 space-y-8">
                 {['accounts'].map(section => {
                   const sectionFields = fieldConfig.filter(f => (f.section || 'accounts') === section && f.isActive);
-                  if (sectionFields.length === 0) return null;
+                  const effectiveSectionFields = sectionFields.length > 0 ? sectionFields : DEFAULT_DETAIL_FIELDS;
                   const sectionColors: any = { accounts: 'border-primary' };
                   const sectionLabels: any = { accounts: 'Account Fields' };
                   return (
@@ -831,7 +858,7 @@ export default function AccountDetail() {
                         {sectionLabels[section]}
                       </h3>
                       <div className="grid grid-cols-2 gap-6">
-                        {sectionFields.map(field => (
+                        {effectiveSectionFields.map(field => (
                           <div key={field.id} className="space-y-1.5">
                             <label className="text-xs font-bold text-zinc-500 uppercase">
                               {field.fieldLabel}{field.isRequired && <span className="text-rose-500 ml-1">*</span>}

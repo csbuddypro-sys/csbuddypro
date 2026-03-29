@@ -796,7 +796,7 @@ async function startServer() {
 
   // ✅ UPDATED: Secondary CSM can also log interactions
   app.post("/api/accounts/:id/interactions", authenticate, async (req, res) => {
-    const { type, date, summary, nextAction, nextActionDate } = req.body;
+    const { type, date, summary, nextAction, nextActionDate, createTask, taskAssignedTo } = req.body;
     if (!type || !date || !summary)
       return res.status(400).json({ error: "type, date and summary are required" });
     try {
@@ -825,6 +825,39 @@ async function startServer() {
         nextActionDate: nextActionDate ? new Date(nextActionDate) : null,
         createdAt:      new Date(),
       }).returning();
+
+      if (createTask && nextAction && nextActionDate) {
+        let assigneeId = user.id;
+        if (taskAssignedTo) {
+          if (user.role === 'admin') {
+            const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.id, taskAssignedTo)).limit(1);
+            if (exists) assigneeId = taskAssignedTo;
+          } else {
+            const [allowed] = await db.select({ id: accountAssignments.id }).from(accountAssignments).where(and(
+              eq(accountAssignments.accountId, req.params.id),
+              eq(accountAssignments.csmId, taskAssignedTo),
+              eq(accountAssignments.isActive, true)
+            )).limit(1);
+            if (allowed) assigneeId = taskAssignedTo;
+          }
+        }
+
+        await db.insert(tasks).values({
+          id: crypto.randomUUID(),
+          accountId: req.params.id,
+          title: `Follow-up: ${String(nextAction).slice(0, 120)}`,
+          description: `Auto-created from interaction note: ${summary}`,
+          source: 'interaction',
+          priority: 'Medium',
+          status: 'Open',
+          dueDate: new Date(nextActionDate),
+          assignedTo: assigneeId,
+          createdBy: user.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+
       res.json(row);
     } catch (err) {
       console.error("Error creating interaction:", err);
