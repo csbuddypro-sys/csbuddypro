@@ -4,7 +4,7 @@ import {
   ArrowLeft, Edit2, Save, X, Plus, Trash2, Phone, Mail,
   User, Building2, Calendar, DollarSign, Activity, Heart,
   TrendingUp, AlertTriangle, CheckCircle2, Clock, FileText,
-  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase
+  ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase, History as HistoryIcon
 } from 'lucide-react';
 import { 
   useState, 
@@ -403,7 +403,7 @@ export default function AccountDetail() {
               </h2>
               {isAdmin && (
                 <button className="p-1.5 hover:bg-zinc-100 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors">
-                  <History className="w-4 h-4" />
+                  <HistoryIcon className="w-4 h-4" />
                 </button>
               )}
             </div>
