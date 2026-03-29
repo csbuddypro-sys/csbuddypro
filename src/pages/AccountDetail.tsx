@@ -34,6 +34,15 @@ const DEFAULT_DETAIL_FIELDS = [
   { id: 'detail-renewalDate', fieldKey: 'renewalDate', fieldLabel: 'Renewal Date', fieldType: 'date', isCustom: false, section: 'accounts' },
 ];
 
+const normalizeTier = (tier: any) => {
+  const value = String(tier || '').toLowerCase().trim();
+  if (value === 'new' || value === 'bronze') return 'Bronze';
+  if (value === 'renewal' || value === 'silver') return 'Silver';
+  if (value === 'expansion' || value === 'gold') return 'Gold';
+  if (value === 'enterprise' || value === 'platinum') return 'Platinum';
+  return 'Bronze';
+};
+
 // Main Component
 export default function AccountDetail() {
   const { id } = useParams();
@@ -51,6 +60,7 @@ export default function AccountDetail() {
   const [expandedContacts, setExpandedContacts] = useState<string[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [healthTimeline, setHealthTimeline] = useState<any[]>([]);
+  const [currencyCode, setCurrencyCode] = useState('USD');
 
   const fetchData = useCallback(async () => {
     try {
@@ -83,6 +93,20 @@ export default function AccountDetail() {
   }, [id]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    fetch('/api/currency-config')
+      .then((res) => res.json())
+      .then((data) => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
+      .catch(() => setCurrencyCode('USD'));
+  }, []);
+
+  const formatMoney = (value: number) => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode, maximumFractionDigits: 0 }).format(Number(value || 0));
+    } catch {
+      return `$${Number(value || 0).toLocaleString()}`;
+    }
+  };
 
   const customData: Record<string, any> = useMemo(() => {
     try { return JSON.parse(account?.customData || '{}'); }
@@ -173,7 +197,8 @@ export default function AccountDetail() {
 
     if (!isEdit) {
       if (field.fieldType === 'date') return value ? new Date(value).toLocaleDateString() : '-';
-      if (field.fieldKey === 'arr' || field.fieldKey === 'mrr') return `$${Number(value || 0).toLocaleString()}`;
+      if (field.fieldKey === 'tier') return normalizeTier(value);
+      if (field.fieldKey === 'arr' || field.fieldKey === 'mrr') return formatMoney(Number(value || 0));
       if (field.fieldType === 'url' && value) return (
         <a
           href={value.startsWith('http') ? value : `https://${value}`}
@@ -383,7 +408,7 @@ export default function AccountDetail() {
             <div className="flex items-center gap-3">
               <h1 className="text-3xl font-bold text-zinc-900">{account.name}</h1>
               <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{account.status}</span>
-              <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{account.tier}</span>
+              <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{normalizeTier(account.tier)}</span>
             </div>
             <p className="text-zinc-500 mt-1">Account ID: {account.id}</p>
           </div>
@@ -609,11 +634,11 @@ export default function AccountDetail() {
               <div className="grid grid-cols-2 gap-6">
                 <div className="p-4 rounded-xl bg-primary/5 border border-primary/10">
                   <p className="text-[10px] font-bold text-primary uppercase mb-1">ARR</p>
-                  <p className="text-xl font-bold text-zinc-900">${Number(account.arr).toLocaleString()}</p>
+                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.arr))}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100">
                   <p className="text-[10px] font-bold text-blue-600 uppercase mb-1">MRR</p>
-                  <p className="text-xl font-bold text-zinc-900">${Number(account.mrr).toLocaleString()}</p>
+                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.mrr))}</p>
                 </div>
                 <div className="col-span-2 space-y-3">
                   <div className="flex items-center justify-between text-sm">

@@ -12,6 +12,10 @@ type TicketRow = {
   ticketType: 'issue' | 'task' | 'feature_request' | string;
   priority: 'Low' | 'Medium' | 'High' | 'Urgent' | string;
   status: 'Open' | 'In Progress' | 'Resolved' | 'Closed' | string;
+  accountTier?: string;
+  slaDays?: number;
+  slaDueAt?: string;
+  slaBreached?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -132,6 +136,10 @@ export default function Tickets() {
       Priority: t.priority,
       Status: t.status,
       Requester: `${t.portalUserName || ''} ${t.portalUserEmail ? `<${t.portalUserEmail}>` : ''}`.trim(),
+      Tier: t.accountTier || '',
+      'SLA Days': t.slaDays || '',
+      'SLA Due': t.slaDueAt ? new Date(t.slaDueAt).toISOString() : '',
+      'SLA Breached': t.slaBreached ? 'Yes' : 'No',
       CreatedAt: new Date(t.createdAt).toISOString(),
       UpdatedAt: new Date(t.updatedAt).toISOString(),
     }));
@@ -252,6 +260,7 @@ export default function Tickets() {
                 <th className="px-4 py-3 font-semibold">Type</th>
                 <th className="px-4 py-3 font-semibold">Priority</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">SLA</th>
                 <th className="px-4 py-3 font-semibold">Created</th>
               </tr>
             </thead>
@@ -273,8 +282,8 @@ export default function Tickets() {
                     <p className="text-xs text-zinc-500">{t.portalUserEmail}</p>
                   </td>
                   <td className="px-4 py-3 text-zinc-700">{t.ticketType}</td>
-                  <td className="px-4 py-3">
-                    <select
+                    <td className="px-4 py-3">
+                      <select
                       value={t.priority}
                       disabled={updatingId === t.id}
                       onChange={(e) => updateTicket(t.id, { priority: e.target.value })}
@@ -291,11 +300,20 @@ export default function Tickets() {
                       className="px-2 py-1 border border-zinc-200 rounded-md"
                     >
                       {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </td>
-                  <td className="px-4 py-3 text-zinc-500">{new Date(t.createdAt).toLocaleDateString()}</td>
-                </tr>
-              ))}
+                      </select>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className={`text-xs font-semibold ${t.slaBreached ? 'text-rose-600' : 'text-zinc-600'}`}>
+                        {t.slaDueAt ? (
+                          <>
+                            {t.slaDays || '-'}d · due {new Date(t.slaDueAt).toLocaleDateString()}
+                          </>
+                        ) : '—'}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-zinc-500">{new Date(t.createdAt).toLocaleDateString()}</td>
+                  </tr>
+                ))}
             </tbody>
           </table>
         </div>

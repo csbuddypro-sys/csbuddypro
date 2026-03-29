@@ -53,6 +53,24 @@ async function startServer() {
     next();
   };
 
+  const STANDARD_TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum'] as const;
+  const normalizeAccountTier = (rawTier: any): string => {
+    const value = String(rawTier || '').trim().toLowerCase();
+    if (value === 'bronze' || value === 'new') return 'Bronze';
+    if (value === 'silver' || value === 'renewal') return 'Silver';
+    if (value === 'gold' || value === 'expansion') return 'Gold';
+    if (value === 'platinum' || value === 'enterprise') return 'Platinum';
+    return 'Bronze';
+  };
+
+  const getSlaDaysForTier = async (tier: string): Promise<number> => {
+    const normalizedTier = normalizeAccountTier(tier);
+    const [cfg] = await db.select().from(playbookConfig).where(eq(playbookConfig.accountTier, normalizedTier)).limit(1);
+    if (cfg?.slaDays) return Number(cfg.slaDays);
+    const defaultByTier: Record<string, number> = { Bronze: 7, Silver: 6, Gold: 4, Platinum: 2 };
+    return defaultByTier[normalizedTier] || 7;
+  };
+
   function authenticatePortal(req: any, res: any, next: any) {
     const token = req.cookies.portal_session;
     if (!token) return res.status(401).json({ error: "Unauthorized" });
@@ -395,10 +413,23 @@ async function startServer() {
 
   app.get("/api/portal/tickets", authenticatePortal, async (req, res) => {
     const portalUser = (req as any).portalUser;
+    const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
+    const normalizedTier = normalizeAccountTier(account?.tier);
+    const slaDays = await getSlaDaysForTier(normalizedTier);
+
     const rows = await db.select().from(supportTickets)
       .where(eq(supportTickets.accountId, portalUser.accountId))
       .orderBy(desc(supportTickets.createdAt));
-    res.json(rows);
+    res.json(rows.map((ticket: any) => {
+      const slaDueAt = new Date(new Date(ticket.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
+      return {
+        ...ticket,
+        accountTier: normalizedTier,
+        slaDays,
+        slaDueAt,
+        slaBreached: ['Resolved', 'Closed'].includes(ticket.status) ? false : new Date() > slaDueAt,
+      };
+    }));
   });
 
   app.post("/api/portal/tickets", authenticatePortal, async (req, res) => {
@@ -406,6 +437,10 @@ async function startServer() {
       const portalUser = (req as any).portalUser;
       const { title, description, ticketType, priority } = req.body || {};
       if (!title) return res.status(400).json({ error: "Title is required" });
+      const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
+      const normalizedTier = normalizeAccountTier(account?.tier);
+      const slaDays = await getSlaDaysForTier(normalizedTier);
+
       const [row] = await db.insert(supportTickets).values({
         id: crypto.randomUUID(),
         accountId: portalUser.accountId,
@@ -418,7 +453,8 @@ async function startServer() {
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
-      res.json(row);
+      const slaDueAt = new Date(new Date(row.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
+      res.json({ ...row, accountTier: normalizedTier, slaDays, slaDueAt, slaBreached: false });
     } catch (err) {
       res.status(500).json({ error: "Failed to create ticket" });
     }
@@ -463,6 +499,7 @@ async function startServer() {
         id: supportTickets.id,
         accountId: supportTickets.accountId,
         accountName: accounts.name,
+        accountTier: accounts.tier,
         portalUserId: supportTickets.portalUserId,
         portalUserName: portalUsers.name,
         portalUserEmail: portalUsers.email,
@@ -479,8 +516,20 @@ async function startServer() {
       .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
       .where(whereClauses.length > 0 ? and(...whereClauses) : undefined)
       .orderBy(desc(supportTickets.createdAt));
+      const rowsWithSla = await Promise.all(rows.map(async (ticket: any) => {
+        const normalizedTier = normalizeAccountTier(ticket.accountTier);
+        const slaDays = await getSlaDaysForTier(normalizedTier);
+        const slaDueAt = new Date(new Date(ticket.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
+        return {
+          ...ticket,
+          accountTier: normalizedTier,
+          slaDays,
+          slaDueAt,
+          slaBreached: ['Resolved', 'Closed'].includes(ticket.status) ? false : new Date() > slaDueAt,
+        };
+      }));
 
-      res.json(rows);
+      res.json(rowsWithSla);
     } catch (err) {
       console.error("Error fetching support tickets:", err);
       res.status(500).json({ error: "Failed to fetch support tickets" });
@@ -624,6 +673,10 @@ async function startServer() {
         return res.status(400).json({ error: "Portal user does not belong to selected account" });
       }
 
+      const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      const normalizedTier = normalizeAccountTier(account?.tier);
+      const slaDays = await getSlaDaysForTier(normalizedTier);
+
       const [row] = await db.insert(supportTickets).values({
         id: crypto.randomUUID(),
         accountId,
@@ -636,8 +689,8 @@ async function startServer() {
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
-
-      res.json(row);
+      const slaDueAt = new Date(new Date(row.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
+      res.json({ ...row, accountTier: normalizedTier, slaDays, slaDueAt, slaBreached: false });
     } catch (err) {
       console.error("Error creating internal support ticket:", err);
       res.status(500).json({ error: "Failed to create support ticket" });
@@ -711,6 +764,67 @@ async function startServer() {
       res.json(config);
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch field config" });
+    }
+  });
+
+  app.get("/api/currency-config", authenticate, async (_req, res) => {
+    try {
+      const [currencyField] = await db.select().from(fieldConfig)
+        .where(eq(fieldConfig.fieldKey, 'currency_code'))
+        .limit(1);
+      const currencyCode = String(currencyField?.dropdownOptions || 'USD');
+      res.json({ currencyCode });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch currency config" });
+    }
+  });
+
+  app.get("/api/admin/currency-config", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const [currencyField] = await db.select().from(fieldConfig)
+        .where(eq(fieldConfig.fieldKey, 'currency_code'))
+        .limit(1);
+      const currencyCode = String(currencyField?.dropdownOptions || 'USD');
+      res.json({ currencyCode });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch currency config" });
+    }
+  });
+
+  app.patch("/api/admin/currency-config", authenticate, isAdmin, async (req, res) => {
+    try {
+      const code = String(req.body?.currencyCode || '').toUpperCase();
+      const allowed = ['USD', 'EUR', 'GBP', 'INR', 'AED', 'CAD', 'AUD', 'SGD'];
+      if (!allowed.includes(code)) return res.status(400).json({ error: 'Unsupported currency code' });
+
+      const [existing] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'currency_code')).limit(1);
+      if (existing) {
+        await db.update(fieldConfig).set({
+          dropdownOptions: code,
+          updatedAt: new Date(),
+          updatedBy: (req as any).user.id,
+        }).where(eq(fieldConfig.id, existing.id));
+      } else {
+        await db.insert(fieldConfig).values({
+          id: crypto.randomUUID(),
+          fieldKey: 'currency_code',
+          fieldLabel: 'Currency Code',
+          fieldType: 'dropdown',
+          showInTable: false,
+          showInDetail: false,
+          isRequired: false,
+          isCustom: false,
+          dropdownOptions: code,
+          section: 'settings',
+          sortOrder: 9999,
+          isActive: true,
+          createdBy: (req as any).user.id,
+          updatedAt: new Date(),
+        });
+      }
+      res.json({ success: true, currencyCode: code });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to save currency config" });
     }
   });
 
@@ -941,7 +1055,8 @@ async function startServer() {
   });
 
   app.post("/api/accounts", authenticate, isAdmin, async (req, res) => {
-    const data = req.body;
+    const data = { ...req.body };
+    data.tier = normalizeAccountTier(data.tier);
     try {
       const [newAccount] = await db.insert(accounts).values({
         id: crypto.randomUUID(),
@@ -1070,7 +1185,7 @@ async function startServer() {
           const accountData: any = {
             name:                    orgName,
             status:                  row['Status']                    || 'Onboarding started',
-            tier:                    row['Category']                  || 'Bronze',
+            tier:                    normalizeAccountTier(row['Category'] || 'Bronze'),
             arr:                     row['ARR']                       || '0',
             mrr:                     row['MRR']                       || '0',
             location:                row['Location']                  || null,
@@ -1309,6 +1424,10 @@ async function startServer() {
         if (updates[field] !== undefined) updateData[field] = updates[field];
       });
 
+      if (updateData.tier !== undefined) {
+        updateData.tier = normalizeAccountTier(updateData.tier);
+      }
+
       if (updateData.customData && typeof updateData.customData !== 'string') {
         updateData.customData = JSON.stringify(updateData.customData);
       }
@@ -1363,7 +1482,16 @@ async function startServer() {
       config.forEach((item: any) => {
         if (!latestConfig[item.factorKey]) latestConfig[item.factorKey] = item;
       });
-      const activeFactors = Object.values(latestConfig).filter(f => f.isActive);
+      let activeFactors = Object.values(latestConfig).filter(f => f.isActive);
+      if (activeFactors.length === 0) {
+        activeFactors = [
+          { factorKey: 'qbr_completion', factorLabel: 'QBR Completion', weight: 25, isActive: true },
+          { factorKey: 'module_adoption', factorLabel: 'Module Adoption', weight: 25, isActive: true },
+          { factorKey: 'renewal_proximity', factorLabel: 'Renewal Proximity', weight: 20, isActive: true },
+          { factorKey: 'support_volume', factorLabel: 'Support Volume', weight: 15, isActive: true },
+          { factorKey: 'nps_sentiment', factorLabel: 'NPS Sentiment', weight: 15, isActive: true },
+        ];
+      }
 
       const breakdown = await Promise.all(activeFactors.map(async (factor: any) => {
         let score = 70;
@@ -1688,7 +1816,7 @@ async function startServer() {
   app.post("/api/playbook-config", authenticate, isAdmin, async (req, res) => {
     try {
       const { configs } = req.body;
-      const allowedTiers = ['Bronze', 'Silver', 'Gold', 'Platinum'];
+      const allowedTiers = [...STANDARD_TIERS];
       const allowedTaskPriority = ['Low', 'Medium', 'High'];
       const allowedSeverity = ['info', 'warning', 'critical'];
 
@@ -1847,7 +1975,7 @@ async function startServer() {
             id: crypto.randomUUID(),
             name: accountName,
             status: status || 'Kickoff Pending',
-            tier: tier || 'Gold',
+            tier: normalizeAccountTier(tier || 'Gold'),
             arr: String(arr || 0),
             mrr: String(mrr || 0),
             location: location || null,
@@ -1943,7 +2071,7 @@ async function startServer() {
           id: crypto.randomUUID(),
           name: accountName,
           status: status || 'Kickoff Pending',
-          tier: tier || 'Gold',
+          tier: normalizeAccountTier(tier || 'Gold'),
           arr: String(arr || 0),
           mrr: String(mrr || 0),
           location: location || null,

@@ -20,6 +20,15 @@ const DEFAULT_TABLE_FIELDS = [
   { id: 'default-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
 ];
 
+const normalizeTier = (tier: any) => {
+  const value = String(tier || '').toLowerCase().trim();
+  if (value === 'new' || value === 'bronze') return 'Bronze';
+  if (value === 'renewal' || value === 'silver') return 'Silver';
+  if (value === 'expansion' || value === 'gold') return 'Gold';
+  if (value === 'enterprise' || value === 'platinum') return 'Platinum';
+  return 'Bronze';
+};
+
 export default function AccountTable({ accounts, loading }: { accounts: any[], loading: boolean }) {
   const navigate = useNavigate();
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
@@ -29,6 +38,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const [tierFilter, setTierFilter] = useState('all');
   const [sortKey, setSortKey] = useState<'name' | 'health' | 'arr' | 'renewalDate'>('name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [currencyCode, setCurrencyCode] = useState('USD');
   const [openMenuAccountId, setOpenMenuAccountId] = useState<string | number | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -56,6 +66,21 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   }, []);
 
   useEffect(() => {
+    fetch('/api/currency-config')
+      .then((res) => res.json())
+      .then((data) => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
+      .catch(() => setCurrencyCode('USD'));
+  }, []);
+
+  const formatMoney = (value: number) => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode, maximumFractionDigits: 0 }).format(Number(value || 0));
+    } catch {
+      return `$${Number(value || 0).toLocaleString()}`;
+    }
+  };
+
+  useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) {
         setOpenMenuAccountId(null);
@@ -71,7 +96,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
     [accounts]
   );
   const tierOptions = useMemo(
-    () => [...new Set(accounts.map((account) => account.tier).filter(Boolean))],
+    () => [...new Set(accounts.map((account) => normalizeTier(account.tier)).filter(Boolean))],
     [accounts]
   );
 
@@ -82,9 +107,9 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
         !searchText ||
         acc.name?.toLowerCase().includes(searchText) ||
         acc.csmName?.toLowerCase().includes(searchText) ||
-        acc.tier?.toLowerCase().includes(searchText);
+        normalizeTier(acc.tier).toLowerCase().includes(searchText);
       const matchesStatus = statusFilter === 'all' || acc.status === statusFilter;
-      const matchesTier = tierFilter === 'all' || acc.tier === tierFilter;
+      const matchesTier = tierFilter === 'all' || normalizeTier(acc.tier) === tierFilter;
       return matchesSearch && matchesStatus && matchesTier;
     });
 
@@ -167,7 +192,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
     }
 
     if (field.fieldKey === 'arr' || field.fieldKey === 'mrr') {
-      return <span className="text-sm font-bold text-zinc-900">${Number(value).toLocaleString()}</span>;
+      return <span className="text-sm font-bold text-zinc-900">{formatMoney(Number(value))}</span>;
     }
 
     if (field.fieldType === 'date') {
@@ -181,6 +206,10 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
           <span className="text-sm font-medium text-zinc-900">{value ?? 0}%</span>
         </div>
       );
+    }
+
+    if (field.fieldKey === 'tier') {
+      return <span className="text-sm text-zinc-600">{normalizeTier(value)}</span>;
     }
 
     return <span className="text-sm text-zinc-600">{value?.toString() || '-'}</span>;

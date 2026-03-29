@@ -27,6 +27,8 @@ export default function AdminFieldConfig() {
   const [saving, setSaving] = useState(false);
   const [isAddingCustom, setIsAddingCustom] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [currencyCode, setCurrencyCode] = useState('USD');
+  const [currencySaving, setCurrencySaving] = useState(false);
   const [newField, setNewField] = useState({
     fieldLabel: '',
     fieldType: 'text',
@@ -55,7 +57,26 @@ export default function AdminFieldConfig() {
       .catch(err => { console.error('Error fetching fields:', err); setLoading(false); });
   };
 
-  useEffect(() => { fetchFields(); }, []);
+  useEffect(() => {
+    fetchFields();
+    fetch('/api/admin/currency-config')
+      .then(res => res.json())
+      .then(data => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
+      .catch(() => setCurrencyCode('USD'));
+  }, []);
+
+  const saveCurrency = async () => {
+    setCurrencySaving(true);
+    try {
+      await fetch('/api/admin/currency-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currencyCode }),
+      });
+    } finally {
+      setCurrencySaving(false);
+    }
+  };
 
   // ── Save all fields + handle deletions ──
   const handleSave = async () => {
@@ -207,6 +228,31 @@ export default function AdminFieldConfig() {
              saveStatus === 'error'   ? <><AlertCircle  className="w-4 h-4" /> Error</> :
              saving                   ? 'Saving...' :
              <><Save className="w-4 h-4" /> Save Configuration</>}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col md:flex-row md:items-end gap-3 md:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-zinc-900">Revenue Currency (ARR/MRR)</h2>
+          <p className="text-sm text-zinc-500 mt-1">Set the default currency symbol/format used across account ARR and MRR views.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={currencyCode}
+            onChange={(e) => setCurrencyCode(e.target.value)}
+            className="px-4 py-2 border border-zinc-200 rounded-lg bg-white text-sm"
+          >
+            {['USD', 'EUR', 'GBP', 'INR', 'AED', 'CAD', 'AUD', 'SGD'].map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </select>
+          <button
+            onClick={saveCurrency}
+            disabled={currencySaving}
+            className="px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+          >
+            {currencySaving ? 'Saving...' : 'Save Currency'}
           </button>
         </div>
       </div>
