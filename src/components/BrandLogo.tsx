@@ -1,15 +1,17 @@
+export const BRAND_NAME = 'CSBuddyPro';
+
 type BrandLogoProps = {
   className?: string;
   alt?: string;
 };
 
-export const BRAND_LOGO_URL = 'https://iili.io/qbsoTN4.png';
-export const BRAND_NAME = 'CSBuddyPro';
-
-export default function BrandLogo({ className = 'h-10 w-auto object-contain', alt = BRAND_NAME }: BrandLogoProps) {
+export default function BrandLogo({ 
+  className = 'h-10 w-auto object-contain', 
+  alt = '' // Empty alt = decorative (no text visible on load)
+}: BrandLogoProps) {
   return (
     <img
-      src={BRAND_LOGO_URL}
+      src="/CSBuddyPro.png"
       alt={alt}
       className={className}
     />
