@@ -2558,13 +2558,36 @@ async function startServer() {
 
   app.patch("/api/notifications/:id/read", authenticate, async (req, res) => {
     try {
+      const user = (req as any).user;
       await db.update(notifications)
         .set({ isRead: true })
-        .where(eq(notifications.id, req.params.id));
+        .where(and(
+          eq(notifications.id, req.params.id),
+          eq(notifications.userId, user.id),
+        ));
       res.json({ success: true });
     } catch (err) {
       console.error("Error marking notification as read:", err);
       res.status(500).json({ error: "Failed to update notification" });
+    }
+  });
+
+  app.delete("/api/notifications/:id", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const deleted = await db.delete(notifications)
+        .where(and(
+          eq(notifications.id, req.params.id),
+          eq(notifications.userId, user.id),
+        ))
+        .returning({ id: notifications.id });
+      if (deleted.length === 0) {
+        return res.status(404).json({ error: "Notification not found" });
+      }
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error deleting notification:", err);
+      res.status(500).json({ error: "Failed to delete notification" });
     }
   });
 

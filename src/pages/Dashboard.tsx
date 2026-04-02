@@ -9,7 +9,8 @@ import {
   Heart,
   Bell,
   ListTodo,
-  Activity
+  Activity,
+  X
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
@@ -71,18 +72,31 @@ export default function Dashboard() {
   const [stats, setStats] = useState<any>(null);
   const navigate = useNavigate();
 
+  const loadStats = async () => {
+    try {
+      const res = await fetch('/api/stats');
+      const data = await res.json();
+      setStats(data);
+    } catch (err) {
+      console.error('Error fetching stats:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    fetch('/api/stats')
-      .then(res => res.json())
-      .then(data => {
-        setStats(data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error('Error fetching stats:', err);
-        setLoading(false);
-      });
+    loadStats();
   }, []);
+
+  const dismissNotification = async (notificationId: string) => {
+    try {
+      const res = await fetch(`/api/notifications/${notificationId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete notification');
+      await loadStats();
+    } catch (err) {
+      console.error('Error deleting notification:', err);
+    }
+  };
 
   if (loading || !stats) {
     return (
@@ -320,15 +334,25 @@ export default function Dashboard() {
                     <p className="font-semibold text-zinc-900">{notification.message}</p>
                     <p className="text-sm text-zinc-600 mt-1">{notification.accountName}</p>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
-                    notification.severity === 'critical'
-                      ? 'bg-rose-100 text-rose-700'
-                      : notification.severity === 'warning'
-                        ? 'bg-secondary/15 text-secondary'
-                        : 'bg-primary/10 text-primary'
-                  }`}>
-                    {notification.severity}
-                  </span>
+                  <div className="flex items-start gap-2">
+                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                      notification.severity === 'critical'
+                        ? 'bg-rose-100 text-rose-700'
+                        : notification.severity === 'warning'
+                          ? 'bg-secondary/15 text-secondary'
+                          : 'bg-primary/10 text-primary'
+                    }`}>
+                      {notification.severity}
+                    </span>
+                    <button
+                      onClick={() => dismissNotification(notification.id)}
+                      className="rounded p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+                      aria-label="Dismiss notification"
+                      title="Dismiss"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
