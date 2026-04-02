@@ -6,10 +6,16 @@ export default function AIPrioritization() {
 
   const load = async () => {
     setLoading(true);
-    const res = await fetch('/api/ai/prioritization');
-    const payload = await res.json();
-    setData(payload || { aiEnabled: false, items: [] });
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/ai/prioritization?t=${Date.now()}`, { cache: 'no-store' });
+      const payload = await res.json();
+      setData(payload || { aiEnabled: false, items: [] });
+    } catch (err) {
+      console.error('Failed to refresh AI prioritization', err);
+      setData({ aiEnabled: false, items: [] });
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -24,7 +30,7 @@ export default function AIPrioritization() {
           <p className="text-zinc-500 mt-1">Predicted churn, upsell and cross-sell probability using call logs, notes, health, renewal timeline and NPS.</p>
         </div>
         <div className="flex items-center gap-2 self-start">
-          <button onClick={load} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50">Refresh</button>
+          <button onClick={load} disabled={loading} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50 disabled:opacity-50">{loading ? 'Refreshing...' : 'Refresh'}</button>
         </div>
       </div>
 
@@ -47,11 +53,12 @@ export default function AIPrioritization() {
                 <th className="px-4 py-3 font-semibold">Cross-sell %</th>
                 <th className="px-4 py-3 font-semibold">Renewal In</th>
                 <th className="px-4 py-3 font-semibold">Prediction Reason</th>
+                <th className="px-4 py-3 font-semibold">Next Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {!loading && (data.items || []).length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-zinc-500">No accounts found for predictions.</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-zinc-500">No accounts found for predictions.</td></tr>
               )}
               {(data.items || []).map((item: any) => (
                 <tr key={item.accountId}>
@@ -63,6 +70,11 @@ export default function AIPrioritization() {
                   <td className="px-4 py-3 text-blue-700 font-semibold">{item.crossSellProbability ?? '—'}</td>
                   <td className="px-4 py-3">{item.renewalInDays ?? '—'} days</td>
                   <td className="px-4 py-3 text-zinc-700">{item.predictionReason}</td>
+                  <td className="px-4 py-3 text-zinc-700">
+                    <ul className="list-disc ml-4 space-y-1">
+                      {(item.nextActionItems || []).slice(0, 3).map((a: string, i: number) => <li key={i}>{a}</li>)}
+                    </ul>
+                  </td>
                 </tr>
               ))}
             </tbody>

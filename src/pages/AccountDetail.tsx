@@ -2,7 +2,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 // ✅ Fix
 import {
   ArrowLeft, Edit2, Save, X, Plus, Trash2, Phone, Mail,
-  User, Building2, Calendar, DollarSign, Activity, Heart,
+  User, Building2, Calendar, DollarSign, Activity, Heart, Download,
   TrendingUp, AlertTriangle, CheckCircle2, Clock, FileText,
   ChevronDown, ChevronUp, Users, Shield, RefreshCw, AlertCircle, Briefcase
 } from 'lucide-react';
@@ -31,7 +31,20 @@ const DEFAULT_DETAIL_FIELDS = [
   { id: 'detail-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number', isCustom: false, section: 'accounts' },
   { id: 'detail-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'number', isCustom: false, section: 'accounts' },
   { id: 'detail-mrr', fieldKey: 'mrr', fieldLabel: 'MRR', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-location', fieldKey: 'location', fieldLabel: 'Location', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-employees', fieldKey: 'employees', fieldLabel: 'Employees', fieldType: 'number', isCustom: false, section: 'accounts' },
+  { id: 'detail-billingCycle', fieldKey: 'billingCycle', fieldLabel: 'Billing Cycle', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-contractSignedDate', fieldKey: 'contractSignedDate', fieldLabel: 'Contract Signed Date', fieldType: 'date', isCustom: false, section: 'accounts' },
+  { id: 'detail-paymentReceivedDate', fieldKey: 'paymentReceivedDate', fieldLabel: 'Payment Received Date', fieldType: 'date', isCustom: false, section: 'accounts' },
+  { id: 'detail-subscriptionStartedOn', fieldKey: 'subscriptionStartedOn', fieldLabel: 'Subscription Started On', fieldType: 'date', isCustom: false, section: 'accounts' },
+  { id: 'detail-anticipatedGoLiveDate', fieldKey: 'anticipatedGoLiveDate', fieldLabel: 'Anticipated Go Live Date', fieldType: 'date', isCustom: false, section: 'accounts' },
   { id: 'detail-renewalDate', fieldKey: 'renewalDate', fieldLabel: 'Renewal Date', fieldType: 'date', isCustom: false, section: 'accounts' },
+  { id: 'detail-agreementDocUrl', fieldKey: 'agreementDocUrl', fieldLabel: 'Agreement Doc URL', fieldType: 'url', isCustom: false, section: 'accounts' },
+  { id: 'detail-phSalesContact', fieldKey: 'phSalesContact', fieldLabel: 'PH Sales Contact', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-modulesPurchased', fieldKey: 'modulesPurchased', fieldLabel: 'Modules Purchased', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-modulesNotAdopted', fieldKey: 'modulesNotAdopted', fieldLabel: 'Modules Not Adopted', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-modulesNotAdoptedReason', fieldKey: 'modulesNotAdoptedReason', fieldLabel: 'Modules Not Adopted Reason', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-notes', fieldKey: 'notes', fieldLabel: 'Notes', fieldType: 'text', isCustom: false, section: 'accounts' },
 ];
 
 const normalizeTier = (tier: any) => {
@@ -145,7 +158,10 @@ export default function AccountDetail() {
         body: JSON.stringify(editForm)
       });
       if (res.ok) { setIsEditDrawerOpen(false); fetchData(); }
-      else { const err = await res.json(); alert(err.error || 'Failed to save account'); }
+      else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Failed to save account. Reason: ${err.error || err.message || `HTTP ${res.status}`}`);
+      }
     } catch (err) {
       console.error('Error saving account:', err);
     }
@@ -161,12 +177,32 @@ export default function AccountDetail() {
     }
   };
 
+  const handleExportAccount = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      account,
+      assignments,
+      contacts,
+      healthBreakdown,
+      healthTimeline,
+      activityLogs,
+      customData,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${String(account?.name || 'account').replace(/\s+/g, '-').toLowerCase()}-full-export.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleAssignCSA = async (roleType: string, csmId: string, phone: string) => {
     try {
       const res = await fetch(`/api/accounts/${id}/assignments`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roleType, csmId, phone })
+        body: JSON.stringify({ roleType: roleType.toLowerCase(), csmId, phone })
       });
       if (res.ok) fetchData();
     } catch (err) { console.error('Error assigning CSA:', err); }
@@ -217,6 +253,24 @@ export default function AccountDetail() {
       if (isCustom) setEditForm({ ...editForm, customData: { ...editForm.customData, [field.fieldKey]: val } });
       else setEditForm({ ...editForm, [field.fieldKey]: val });
     };
+
+    if (field.fieldKey === 'status') {
+      const options = ['Onboarding started', 'Onboarding completed', 'Self onboarding', 'Live', 'Paused', 'At-Risk', 'Churned'];
+      return (
+        <select value={value || ''} onChange={e => onChange(e.target.value)} className="w-full px-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm focus:ring-2 focus:ring-primary outline-none">
+          {options.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+        </select>
+      );
+    }
+
+    if (field.fieldKey === 'tier') {
+      const options = ['Bronze', 'Silver', 'Gold', 'Platinum'];
+      return (
+        <select value={normalizeTier(value)} onChange={e => onChange(e.target.value)} className="w-full px-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm focus:ring-2 focus:ring-primary outline-none">
+          {options.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+        </select>
+      );
+    }
 
     if (field.fieldType === 'dropdown') {
       const options = (() => {
@@ -355,7 +409,7 @@ export default function AccountDetail() {
   const canEdit = isAdmin || myRole === 'primary' || myRole === 'payroll';
   const canLogInteraction = isAdmin || !!myAssignment; // all assigned CSMs can log
 
-  const getAssignment = (role: string) => assignments.find(a => a.roleType === role);
+  const getAssignment = (role: string) => assignments.find(a => String(a.roleType || '').toLowerCase() === role.toLowerCase());
   const getContact = (type: string) => contacts.find(c => (c.contactType || '').toLowerCase() === type.toLowerCase());
 
   const actionItems = (() => {
@@ -429,11 +483,15 @@ export default function AccountDetail() {
           )}
           {/* ✅ New QBR: All assigned CSMs can create */}
           {canLogInteraction && (
-            <button className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-medium hover:bg-zinc-800 transition-colors">
+            <button onClick={() => navigate(`/qbr?accountId=${account.id}`)} className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-medium hover:bg-zinc-800 transition-colors">
               <Plus className="w-4 h-4" />
               New QBR
             </button>
           )}
+          <button onClick={handleExportAccount} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+            <Download className="w-4 h-4" />
+            Export Full Account
+          </button>
         </div>
       </div>
 

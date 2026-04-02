@@ -111,6 +111,34 @@ export default function Contacts() {
     fetchContacts();
   };
 
+  const editContact = async (contact: any) => {
+    const name = prompt('Name', contact.name || '');
+    if (name === null) return;
+    const designation = prompt('Designation', contact.designation || '') ?? '';
+    const email = prompt('Email', contact.email || '') ?? '';
+    const phone = prompt('Phone', contact.phone || '') ?? '';
+
+    await fetch(`/api/accounts/${contact.accountId}/contacts`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contactType: contact.contactType,
+        name,
+        designation,
+        email,
+        phone,
+        personaId: contact.personaId || null,
+      }),
+    });
+    fetchContacts();
+  };
+
+  const deleteContact = async (contact: any) => {
+    if (!confirm(`Delete contact "${contact.name}"?`)) return;
+    await fetch(`/api/accounts/${contact.accountId}/contacts/${contact.id}`, { method: 'DELETE' });
+    fetchContacts();
+  };
+
   return (
     <div className="space-y-8 pb-12">
       <div className="flex items-center justify-between">
@@ -190,11 +218,12 @@ export default function Contacts() {
                 <th className="px-6 py-3">Account</th>
                 <th className="px-6 py-3">Email</th>
                 <th className="px-6 py-3">Phone</th>
+                <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
-              {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={6}>Loading...</td></tr>}
-              {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={6}>No contacts found.</td></tr>}
+              {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={7}>Loading...</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={7}>No contacts found.</td></tr>}
               {filtered.map((c) => (
                 <tr key={c.id}>
                   <td className="px-6 py-4 font-medium text-zinc-900">{c.name}</td>
@@ -212,6 +241,12 @@ export default function Contacts() {
                   <td className="px-6 py-4 text-zinc-700">{c.accountName}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.email || '-'}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.phone || '-'}</td>
+                  <td className="px-6 py-4 text-right">
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => editContact(c)} className="px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50">Edit</button>
+                      <button onClick={() => deleteContact(c)} className="px-2 py-1 text-xs border border-rose-200 text-rose-600 rounded hover:bg-rose-50">Delete</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

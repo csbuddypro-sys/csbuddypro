@@ -44,6 +44,14 @@ export default function PortalAdmin() {
     <div className="space-y-8 pb-12">
       <h1 className="text-3xl font-bold text-zinc-900">Customer Portal Admin</h1>
 
+      <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6">
+        <h2 className="font-bold">Customer Portal Login URL</h2>
+        <p className="text-sm text-zinc-500 mt-1">Share this link with customers to access portal login.</p>
+        <a href="/portal" target="_blank" rel="noopener noreferrer" className="inline-block mt-3 text-primary underline">
+          {window.location.origin}/portal
+        </a>
+      </div>
+
       <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6 space-y-3">
         <h2 className="font-bold">Create Customer Login</h2>
         <select value={userForm.accountId} onChange={(e) => setUserForm({ ...userForm, accountId: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg">

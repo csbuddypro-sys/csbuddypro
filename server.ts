@@ -1551,13 +1551,14 @@ async function startServer() {
 
   app.patch("/api/accounts/:id/assignments", authenticate, async (req, res) => {
     const { roleType, csmId, phone } = req.body;
+    const normalizedRoleType = String(roleType || '').toLowerCase();
     const accountId = req.params.id;
     try {
       const [existing] = await db.select()
         .from(accountAssignments)
         .where(and(
           eq(accountAssignments.accountId, accountId),
-          eq(accountAssignments.roleType, roleType),
+          eq(accountAssignments.roleType, normalizedRoleType),
           eq(accountAssignments.isActive, true)
         ));
 
@@ -1567,7 +1568,7 @@ async function startServer() {
         }
         await db.update(accountAssignments).set({ isActive: false }).where(eq(accountAssignments.id, existing.id));
         await db.insert(assignmentLogs).values({
-          accountId, roleType,
+          accountId, roleType: normalizedRoleType,
           previousCsmId: existing.csmId,
           newCsmId: csmId,
           changedBy: (req as any).user.id,
@@ -1575,7 +1576,7 @@ async function startServer() {
         });
       } else {
         await db.insert(assignmentLogs).values({
-          accountId, roleType,
+          accountId, roleType: normalizedRoleType,
           previousCsmId: null,
           newCsmId: csmId,
           changedBy: (req as any).user.id,
@@ -1584,7 +1585,7 @@ async function startServer() {
       }
 
       await db.insert(accountAssignments).values({
-        accountId, csmId, roleType, phone,
+        accountId, csmId, roleType: normalizedRoleType, phone,
         assignedBy: (req as any).user.id,
         assignedAt: new Date(),
         isActive: true,
@@ -1671,6 +1672,34 @@ async function startServer() {
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to save contact" });
+    }
+  });
+
+  app.delete("/api/accounts/:accountId/contacts/:contactId", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, contactId } = req.params;
+
+      if (user.role !== 'admin') {
+        const assigned = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true)
+          ))
+          .limit(1);
+        if (assigned.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+
+      await db.delete(accountContacts).where(and(
+        eq(accountContacts.id, contactId),
+        eq(accountContacts.accountId, accountId)
+      ));
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error deleting contact:", err);
+      res.status(500).json({ error: "Failed to delete contact" });
     }
   });
 
@@ -2718,6 +2747,13 @@ async function startServer() {
           upsellProbability,
           crossSellProbability,
           topSignal,
+          nextActionItems: [
+            churnProbability >= 70 ? 'Schedule risk review with primary stakeholders within 48 hours.' : null,
+            upsellProbability >= 70 ? 'Prepare expansion proposal with adoption and ROI metrics.' : null,
+            crossSellProbability >= 70 ? 'Run module-gap workshop and propose cross-sell bundle.' : null,
+            (renewalDays !== null && renewalDays <= 45) ? 'Start renewal plan now; align decision makers and procurement timeline.' : null,
+            Number(a.health || 0) < 60 ? 'Prioritize low-scoring health factors and assign owners for remediation.' : null,
+          ].filter(Boolean),
         };
       }).sort((a, b) => b.heuristicScore - a.heuristicScore);
 

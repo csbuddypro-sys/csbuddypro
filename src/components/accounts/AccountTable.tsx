@@ -313,7 +313,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
                       {openMenuAccountId === account.id && (
                         <div
                           ref={menuRef}
-                          className="absolute mt-24 w-48 rounded-lg border border-zinc-200 bg-white shadow-lg z-20 overflow-hidden"
+                          className="absolute right-0 top-full mt-2 w-48 rounded-lg border border-zinc-200 bg-white shadow-lg z-20 overflow-hidden"
                         >
                           <button
                             type="button"

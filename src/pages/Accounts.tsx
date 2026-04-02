@@ -68,18 +68,15 @@ export default function Accounts() {
   }, [user, refreshKey]);
 
   const handleExport = () => {
-    const formattedData = accountsData.map(acc => ({
-      'Name': acc.name,
-      'Tier': acc.tier,
-      'Status': acc.status,
-      'ARR': acc.arr,
-      'MRR': acc.mrr,
-      'Health': acc.health,
-      'CSM Owner': acc.csmName || 'Unassigned',
-      'Renewal Date': new Date(acc.renewalDate).toLocaleDateString(),
-      'Modules': acc.modules,
-      'Churn Risk': acc.churnRisk ? 'Yes' : 'No',
-    }));
+    const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
+    const formattedData = accountsData.map((acc) => {
+      const row: Record<string, any> = {};
+      allKeys.forEach((key) => {
+        const value = (acc as any)[key];
+        row[key] = value instanceof Date ? value.toISOString() : value ?? '';
+      });
+      return row;
+    });
     exportToCSV(formattedData, 'accounts');
   };
 
