@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import BrandLogo from '../components/BrandLogo';
 
 export default function CustomerPortal() {
   const [loggedIn, setLoggedIn] = useState(false);
@@ -43,6 +44,9 @@ export default function CustomerPortal() {
     return (
       <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
         <div className="bg-white p-8 rounded-2xl border border-zinc-200 shadow-sm w-full max-w-md space-y-3">
+          <div className="flex justify-center pb-2">
+            <BrandLogo className="h-12 w-auto object-contain" />
+          </div>
           <h1 className="text-2xl font-bold">Customer Portal</h1>
           <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />

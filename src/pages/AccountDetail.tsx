@@ -228,10 +228,11 @@ export default function AccountDetail() {
 
   const handleSaveContact = async (contactType: string, data: any) => {
     try {
+      const existingContact = contacts.find((c) => (c.contactType || '').toLowerCase() === contactType.toLowerCase());
       const res = await fetch(`/api/accounts/${id}/contacts`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contactType, ...data })
+        body: JSON.stringify({ contactId: existingContact?.id, contactType, ...data })
       });
       if (res.ok) fetchData();
     } catch (err) { console.error('Error saving contact:', err); }

@@ -106,7 +106,7 @@ export default function Contacts() {
     await fetch(`/api/accounts/${contact.accountId}/contacts`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contactType: contact.contactType, name: contact.name, personaId }),
+      body: JSON.stringify({ contactId: contact.id, contactType: contact.contactType, name: contact.name, personaId }),
     });
     fetchContacts();
   };
@@ -122,6 +122,7 @@ export default function Contacts() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        contactId: contact.id,
         contactType: contact.contactType,
         name,
         designation,

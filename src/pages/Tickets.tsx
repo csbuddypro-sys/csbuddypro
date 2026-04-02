@@ -20,6 +20,14 @@ type TicketRow = {
   updatedAt: string;
 };
 
+type TicketComment = {
+  id: string;
+  body: string;
+  authorName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export default function Tickets() {
   const { user } = useAuth();
   const [tickets, setTickets] = useState<TicketRow[]>([]);
@@ -36,6 +44,11 @@ export default function Tickets() {
     ticketType: 'issue',
     priority: 'Medium',
   });
+  const [activeTicket, setActiveTicket] = useState<TicketRow | null>(null);
+  const [comments, setComments] = useState<TicketComment[]>([]);
+  const [commentBody, setCommentBody] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingBody, setEditingBody] = useState('');
 
   const loadTickets = async () => {
     setLoading(true);
@@ -144,6 +157,39 @@ export default function Tickets() {
       UpdatedAt: new Date(t.updatedAt).toISOString(),
     }));
     exportToCSV(rows, 'ticket_report');
+  };
+
+  const openComments = async (ticket: TicketRow) => {
+    setActiveTicket(ticket);
+    const res = await fetch(`/api/support-tickets/${ticket.id}/comments`);
+    const data = await res.json();
+    setComments(Array.isArray(data) ? data : []);
+  };
+
+  const addComment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeTicket || !commentBody.trim()) return;
+    const res = await fetch(`/api/support-tickets/${activeTicket.id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: commentBody.trim() }),
+    });
+    if (!res.ok) return alert('Failed to add comment');
+    setCommentBody('');
+    await openComments(activeTicket);
+  };
+
+  const saveEditedComment = async () => {
+    if (!activeTicket || !editingCommentId || !editingBody.trim()) return;
+    const res = await fetch(`/api/support-tickets/${activeTicket.id}/comments/${editingCommentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: editingBody.trim() }),
+    });
+    if (!res.ok) return alert('Failed to update comment');
+    setEditingCommentId(null);
+    setEditingBody('');
+    await openComments(activeTicket);
   };
 
   return (
@@ -262,6 +308,7 @@ export default function Tickets() {
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">SLA</th>
                 <th className="px-4 py-3 font-semibold">Created</th>
+                <th className="px-4 py-3 font-semibold">Comments</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
@@ -312,12 +359,61 @@ export default function Tickets() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-zinc-500">{new Date(t.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3">
+                      <button onClick={() => openComments(t)} className="px-2 py-1 border border-zinc-200 rounded text-xs hover:bg-zinc-50">
+                        View / Add
+                      </button>
+                    </td>
                   </tr>
                 ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {activeTicket && (
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-semibold text-zinc-900">Comments · {activeTicket.title}</h3>
+            <button onClick={() => setActiveTicket(null)} className="text-sm text-zinc-500 hover:text-zinc-700">Close</button>
+          </div>
+          <form onSubmit={addComment} className="space-y-2">
+            <textarea value={commentBody} onChange={(e) => setCommentBody(e.target.value)} placeholder="Add a comment..." className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+            <button type="submit" className="px-3 py-2 bg-primary text-white rounded-lg text-sm">Add Comment</button>
+          </form>
+          <div className="space-y-2">
+            {comments.length === 0 && <p className="text-sm text-zinc-500">No comments yet.</p>}
+            {comments.map((c) => (
+              <div key={c.id} className="p-3 border border-zinc-100 rounded-lg">
+                <div className="flex items-center justify-between text-xs text-zinc-500">
+                  <span>{c.authorName || 'User'}</span>
+                  <span>{new Date(c.createdAt).toLocaleString()}</span>
+                </div>
+                {editingCommentId === c.id ? (
+                  <div className="mt-2 space-y-2">
+                    <textarea value={editingBody} onChange={(e) => setEditingBody(e.target.value)} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                    <div className="flex gap-2">
+                      <button onClick={saveEditedComment} type="button" className="px-2 py-1 text-xs bg-primary text-white rounded">Save</button>
+                      <button onClick={() => { setEditingCommentId(null); setEditingBody(''); }} type="button" className="px-2 py-1 text-xs border border-zinc-200 rounded">Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-2 text-sm text-zinc-800 whitespace-pre-wrap">{c.body}</p>
+                    <button
+                      type="button"
+                      onClick={() => { setEditingCommentId(c.id); setEditingBody(c.body); }}
+                      className="mt-2 px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50"
+                    >
+                      Edit
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

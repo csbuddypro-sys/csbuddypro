@@ -39,6 +39,17 @@ export const supportTickets = pgTable("support_tickets", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const supportTicketComments = pgTable("support_ticket_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketId: uuid("ticket_id").references(() => supportTickets.id).notNull(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  authorUserId: uuid("author_user_id").references(() => users.id),
+  authorPortalUserId: uuid("author_portal_user_id").references(() => portalUsers.id),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const portalQuickLinks = pgTable("portal_quick_links", {
   id: uuid("id").primaryKey().defaultRandom(),
   label: text("label").notNull(),
@@ -111,6 +122,20 @@ export const accountContacts = pgTable("account_contacts", {
   phone: text("phone"),
   updatedBy: uuid("updated_by").references(() => users.id).notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const contactAuditLogs = pgTable("contact_audit_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  contactId: uuid("contact_id"),
+  action: text("action").notNull(), // created, updated, deleted
+  contactType: text("contact_type"),
+  name: text("name"),
+  designation: text("designation"),
+  email: text("email"),
+  phone: text("phone"),
+  changedBy: uuid("changed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const contactPersonas = pgTable("contact_personas", {
