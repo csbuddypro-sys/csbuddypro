@@ -1,13 +1,14 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
-const data = [
-  { quarter: 'Q1 2025', churn: 4.2 },
-  { quarter: 'Q2 2025', churn: 3.8 },
-  { quarter: 'Q3 2025', churn: 5.1 },
-  { quarter: 'Q4 2025', churn: 2.9 },
-];
+export default function ChurnChart({ data = [] }: { data?: Array<{ quarter: string; churn: number }> }) {
+  if (data.length === 0) {
+    return (
+      <div className="h-[300px] w-full flex items-center justify-center text-sm text-zinc-500">
+        No churn data available yet.
+      </div>
+    );
+  }
 
-export default function ChurnChart() {
   return (
     <div className="h-[300px] w-full">
       <ResponsiveContainer width="100%" height="100%">
