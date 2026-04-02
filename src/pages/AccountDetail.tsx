@@ -160,7 +160,7 @@ export default function AccountDetail() {
       if (res.ok) { setIsEditDrawerOpen(false); fetchData(); }
       else {
         const err = await res.json().catch(() => ({}));
-        alert(`Failed to save account. Reason: ${err.error || err.message || `HTTP ${res.status}`}`);
+        alert(`Failed to save account. Reason: ${err.reason || err.error || err.message || `HTTP ${res.status}`}`);
       }
     } catch (err) {
       console.error('Error saving account:', err);
@@ -178,21 +178,39 @@ export default function AccountDetail() {
   };
 
   const handleExportAccount = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      account,
-      assignments,
-      contacts,
-      healthBreakdown,
-      healthTimeline,
-      activityLogs,
-      customData,
+    const escapeCsv = (value: any) => {
+      const str = value === null || value === undefined ? '' : String(value);
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+
+    const rows: Array<Record<string, any>> = [];
+    const pushRows = (prefix: string, data: any[]) => {
+      data.forEach((item, idx) => {
+        const row: Record<string, any> = { section: prefix, index: idx + 1 };
+        Object.entries(item || {}).forEach(([k, v]) => {
+          row[k] = typeof v === 'object' && v !== null ? JSON.stringify(v) : v;
+        });
+        rows.push(row);
+      });
+    };
+
+    rows.push({ section: 'account', ...(account || {}), exportedAt: new Date().toISOString() });
+    pushRows('assignments', assignments);
+    pushRows('contacts', contacts);
+    pushRows('health_breakdown', healthBreakdown);
+    pushRows('health_timeline', healthTimeline);
+    pushRows('activity_logs', activityLogs);
+
+    const allKeys = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
+    const csv = [allKeys.join(','), ...rows.map((r) => allKeys.map((k) => escapeCsv((r as any)[k])).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${String(account?.name || 'account').replace(/\s+/g, '-').toLowerCase()}-full-export.json`;
+    a.download = `${String(account?.name || 'account').replace(/\s+/g, '-').toLowerCase()}-full-export.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

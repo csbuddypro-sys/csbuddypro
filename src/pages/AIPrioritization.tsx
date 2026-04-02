@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 export default function AIPrioritization() {
   const [data, setData] = useState<any>({ aiEnabled: false, items: [] });
   const [loading, setLoading] = useState(true);
+  const [selectedAccountId, setSelectedAccountId] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -22,6 +23,14 @@ export default function AIPrioritization() {
     load();
   }, []);
 
+  useEffect(() => {
+    if (!selectedAccountId && (data.items || []).length > 0) {
+      setSelectedAccountId(data.items[0].accountId);
+    }
+  }, [data.items, selectedAccountId]);
+
+  const selectedItem = (data.items || []).find((item: any) => item.accountId === selectedAccountId) || (data.items || [])[0];
+
   return (
     <div className="space-y-6 pb-12">
       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
@@ -38,7 +47,32 @@ export default function AIPrioritization() {
         <p className="text-sm text-zinc-600">
           Status: <span className="font-semibold text-zinc-900">{data.aiEnabled ? `AI Active (${data.provider})` : 'AI Not Active (heuristic mode)'}</span>
         </p>
+        <div className="mt-3">
+          <label className="text-xs font-bold text-zinc-500 uppercase tracking-wide">Focus Account</label>
+          <select
+            value={selectedAccountId}
+            onChange={(e) => setSelectedAccountId(e.target.value)}
+            className="mt-1 w-full md:w-96 px-3 py-2 border border-zinc-200 rounded-lg text-sm"
+          >
+            {(data.items || []).map((item: any) => <option key={item.accountId} value={item.accountId}>{item.accountName}</option>)}
+          </select>
+        </div>
       </div>
+
+      {selectedItem && (
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+          <h2 className="text-lg font-semibold text-zinc-900">{selectedItem.accountName} — AI Focus Brief</h2>
+          <p className="text-sm text-zinc-700">{selectedItem.accountSummary || selectedItem.predictionReason}</p>
+          <p className="text-sm text-zinc-600"><strong>Latest interaction:</strong> {selectedItem.latestInteraction || 'No interactions logged'}</p>
+          <div>
+            <p className="text-sm font-semibold text-zinc-800">Pending actions</p>
+            <ul className="list-disc ml-6 text-sm text-zinc-700 mt-1 space-y-1">
+              {(selectedItem.pendingTasks || []).slice(0, 5).map((task: string, idx: number) => <li key={idx}>{task}</li>)}
+              {(selectedItem.nextActionItems || []).slice(0, 3).map((task: string, idx: number) => <li key={`ai-${idx}`}>{task}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">

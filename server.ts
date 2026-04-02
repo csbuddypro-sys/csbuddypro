@@ -1432,6 +1432,22 @@ async function startServer() {
         updateData.customData = JSON.stringify(updateData.customData);
       }
 
+      const dateFields = ['contractSignedDate', 'paymentReceivedDate', 'subscriptionStartedOn', 'anticipatedGoLiveDate', 'renewalDate'];
+      dateFields.forEach((field) => {
+        if (updateData[field] === '') updateData[field] = null;
+        if (typeof updateData[field] === 'string' && updateData[field]) {
+          const dt = new Date(updateData[field]);
+          updateData[field] = Number.isNaN(dt.getTime()) ? null : dt;
+        }
+      });
+
+      ['arr', 'mrr', 'forecastArr'].forEach((field) => {
+        if (updateData[field] === '') updateData[field] = '0';
+      });
+      ['employees', 'renewalProbability', 'health'].forEach((field) => {
+        if (updateData[field] === '') updateData[field] = null;
+      });
+
       await db.update(accounts).set(updateData).where(eq(accounts.id, accountId));
 
       if (updateData.health !== undefined && Number(updateData.health) !== Number(existingAccount.health)) {
@@ -1468,7 +1484,7 @@ async function startServer() {
       res.json({ success: true });
     } catch (err) {
       console.error("Error updating account:", err);
-      res.status(500).json({ error: "Failed to update account" });
+      res.status(500).json({ error: "Failed to update account", reason: (err as any)?.message || 'Unknown server error' });
     }
   });
 
@@ -2679,6 +2695,9 @@ async function startServer() {
       const interactionRows = scopedAccounts.length === 0
         ? []
         : await db.select().from(interactions).where(inArray(interactions.accountId, scopedAccounts.map(a => a.id)));
+      const taskRows = scopedAccounts.length === 0
+        ? []
+        : await db.select().from(tasks).where(inArray(tasks.accountId, scopedAccounts.map(a => a.id)));
 
       const latestNpsByAccount = new Map<string, number>();
       for (const f of feedbackRows) {
@@ -2689,8 +2708,17 @@ async function startServer() {
       const latestInteractionByAccount = new Map<string, string>();
       for (const i of interactionRows) {
         if (!latestInteractionByAccount.get(i.accountId)) {
-          latestInteractionByAccount.set(i.accountId, `${i.type || 'interaction'}: ${i.notes || i.nextAction || ''}`.trim());
+          latestInteractionByAccount.set(i.accountId, `${i.type || 'interaction'}: ${i.summary || i.nextAction || ''}`.trim());
         }
+      }
+
+      const pendingTaskByAccount = new Map<string, string[]>();
+      for (const t of taskRows) {
+        if (!t.accountId) continue;
+        if (t.status === 'Completed' || t.status === 'Archived') continue;
+        const list = pendingTaskByAccount.get(t.accountId) || [];
+        list.push(t.title);
+        pendingTaskByAccount.set(t.accountId, list);
       }
 
       const now = new Date();
@@ -2742,6 +2770,8 @@ async function startServer() {
           nps: nps ?? null,
           notes: String(a.notes || ''),
           latestInteraction: latestInteractionByAccount.get(a.id) || '',
+          pendingTasks: pendingTaskByAccount.get(a.id) || [],
+          accountSummary: `Health ${Number(a.health || 0)}, Tier ${a.tier}, Renewal ${renewalDays ?? 'N/A'} days, Pending tasks ${pendingTaskByAccount.get(a.id)?.length || 0}.`,
           heuristicScore: score,
           churnProbability,
           upsellProbability,
