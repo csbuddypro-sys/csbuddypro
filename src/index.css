@@ -14,3 +14,12 @@
     100% { transform: translateX(200%); }
   }
 }
+
+:root {
+  --brand-navy: #044461;
+  --brand-orange: #f69012;
+}
+
+body {
+  background: linear-gradient(180deg, #f6fafc 0%, #ffffff 220px);
+}

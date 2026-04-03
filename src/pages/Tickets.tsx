@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth';
 import { exportToCSV } from '../lib/csv';
+import Papa from 'papaparse';
 
 type TicketRow = {
   id: string;
@@ -49,6 +50,8 @@ export default function Tickets() {
   const [commentBody, setCommentBody] = useState('');
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState('');
+  const [error, setError] = useState('');
+  const [importResult, setImportResult] = useState<{ success: number; failed: number; errors: string[] } | null>(null);
 
   const loadTickets = async () => {
     setLoading(true);
@@ -59,6 +62,12 @@ export default function Tickets() {
     if (filters.ticketType !== 'all') query.set('ticketType', filters.ticketType);
     const res = await fetch(`/api/support-tickets?${query.toString()}`);
     const data = await res.json();
+    if (!res.ok) {
+      setError(data?.error || 'Failed to load tickets');
+      setLoading(false);
+      return;
+    }
+    setError('');
     setTickets(Array.isArray(data) ? data : []);
     setLoading(false);
   };
@@ -96,7 +105,7 @@ export default function Tickets() {
       body: JSON.stringify(patch),
     });
     if (!res.ok) {
-      alert('Failed to update ticket');
+      setError('Failed to update ticket');
       setUpdatingId(null);
       return;
     }
@@ -126,9 +135,10 @@ export default function Tickets() {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(err?.error || 'Failed to create ticket');
+      setError(err?.error || 'Failed to create ticket');
       return;
     }
+    setError('');
     setNewTicket({
       accountId: '',
       portalUserId: '',
@@ -174,7 +184,7 @@ export default function Tickets() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: commentBody.trim() }),
     });
-    if (!res.ok) return alert('Failed to add comment');
+    if (!res.ok) return setError('Failed to add comment');
     setCommentBody('');
     await openComments(activeTicket);
   };
@@ -186,10 +196,44 @@ export default function Tickets() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: editingBody.trim() }),
     });
-    if (!res.ok) return alert('Failed to update comment');
+    if (!res.ok) return setError('Failed to update comment');
     setEditingCommentId(null);
     setEditingBody('');
     await openComments(activeTicket);
+  };
+
+  const importTickets = async (file: File) => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: async (results) => {
+        const rows = (results.data as any[]) || [];
+        let success = 0;
+        const errors: string[] = [];
+        for (const [idx, row] of rows.entries()) {
+          const payload = {
+            accountId: row.accountId,
+            portalUserId: row.portalUserId,
+            title: String(row.title || '').trim(),
+            description: row.description || '',
+            ticketType: row.ticketType || 'issue',
+            priority: row.priority || 'Medium',
+          };
+          const res = await fetch('/api/support-tickets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) success += 1;
+          else {
+            const err = await res.json().catch(() => ({}));
+            errors.push(`Row ${idx + 2}: ${err?.error || 'Invalid ticket data'}`);
+          }
+        }
+        setImportResult({ success, failed: errors.length, errors });
+        await loadTickets();
+      },
+    });
   };
 
   return (
@@ -203,10 +247,27 @@ export default function Tickets() {
               : 'Track and prioritize support tickets for your managed accounts.'}
           </p>
         </div>
-        <button onClick={exportTickets} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
-          Export Tickets
-        </button>
+        <div className="flex gap-2">
+          <label className="px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 cursor-pointer">
+            Import CSV
+            <input type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importTickets(f); }} />
+          </label>
+          <button onClick={exportTickets} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
+            Export Tickets
+          </button>
+        </div>
       </div>
+      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
+      {importResult && (
+        <div className="p-3 text-sm rounded-lg border border-zinc-200 bg-white">
+          Imported {importResult.success}, Failed {importResult.failed}
+          {importResult.errors.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 text-rose-700">
+              {importResult.errors.slice(0, 5).map((e) => <li key={e}>{e}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
         <h2 className="text-lg font-semibold text-zinc-900">Create Ticket on Behalf of Customer</h2>
@@ -360,9 +421,14 @@ export default function Tickets() {
                     </td>
                     <td className="px-4 py-3 text-zinc-500">{new Date(t.createdAt).toLocaleDateString()}</td>
                     <td className="px-4 py-3">
-                      <button onClick={() => openComments(t)} className="px-2 py-1 border border-zinc-200 rounded text-xs hover:bg-zinc-50">
-                        View / Add
-                      </button>
+                      <div className="flex gap-2">
+                        <button onClick={() => openComments(t)} className="px-2 py-1 border border-zinc-200 rounded text-xs hover:bg-zinc-50">
+                          Comments
+                        </button>
+                        <button onClick={() => window.open(`/tickets/${t.id}`, '_blank', 'noopener,noreferrer')} className="px-2 py-1 border border-primary/30 text-primary rounded text-xs hover:bg-primary/5">
+                          Open
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

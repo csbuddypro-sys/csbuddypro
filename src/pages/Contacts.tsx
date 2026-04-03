@@ -11,13 +11,19 @@ export default function Contacts() {
   const [accountFilter, setAccountFilter] = useState('all');
   const [sortKey, setSortKey] = useState<'name' | 'accountName' | 'contactType' | 'updatedAt'>('updatedAt');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [error, setError] = useState('');
 
   const fetchContacts = async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/contacts');
       const data = await res.json();
-      if (Array.isArray(data)) setContacts(data);
+      if (Array.isArray(data)) {
+        setContacts(data);
+        setError('');
+      } else setError('Invalid contacts response');
+    } catch {
+      setError('Unable to fetch contacts. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -97,6 +103,7 @@ export default function Contacts() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ data: results.data }),
         });
+        setError('');
         fetchContacts();
       },
     });
@@ -142,6 +149,7 @@ export default function Contacts() {
 
   return (
     <div className="space-y-8 pb-12">
+      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-zinc-900">Contacts</h1>

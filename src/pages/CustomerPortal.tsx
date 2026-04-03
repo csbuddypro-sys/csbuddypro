@@ -120,7 +120,12 @@ export default function CustomerPortal() {
         </div>
         <div className="space-y-2">
           {filteredTickets.map((t: any) => (
-            <div key={t.id} className="text-sm text-zinc-700">{t.title} • {t.ticketType} • {t.priority} • {t.status}</div>
+            <div key={t.id} className="text-sm text-zinc-700 flex items-center justify-between gap-3">
+              <span>{t.title} • {t.ticketType} • {t.priority} • {t.status}</span>
+              <button onClick={() => window.open(`/portal/tickets/${t.id}`, '_blank', 'noopener,noreferrer')} className="px-2 py-1 text-xs border border-primary/30 text-primary rounded hover:bg-primary/5">
+                Open
+              </button>
+            </div>
           ))}
           {filteredTickets.length === 0 && (
             <p className="text-sm text-zinc-500">No tickets match your filters.</p>

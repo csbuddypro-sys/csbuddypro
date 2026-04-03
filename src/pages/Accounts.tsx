@@ -18,6 +18,7 @@ export default function Accounts() {
   const [csms, setCsms] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState('');
   const [formData, setFormData] = useState({
     name: '',
     tier: 'Gold',
@@ -51,6 +52,7 @@ export default function Accounts() {
       })
       .catch(err => {
         console.error('Error fetching accounts:', err);
+        setError('Unable to fetch accounts. Please retry.');
         setLoading(false);
       });
   };
@@ -108,12 +110,14 @@ export default function Accounts() {
             const data = await res.json();
             setImportResults(data);
             setRefreshKey(prev => prev + 1);
+            setError('');
           } else {
-            alert('Failed to upload data');
+            const err = await res.json().catch(() => ({}));
+            setError(err?.error || 'Failed to upload data');
           }
         } catch (err) {
           console.error('Bulk upload error:', err);
-          alert('An error occurred during upload');
+          setError('An unexpected error occurred during upload');
         } finally {
           setImporting(false);
         }
@@ -182,13 +186,14 @@ export default function Accounts() {
           csmId: '',
         });
         setRefreshKey(prev => prev + 1);
+        setError('');
       } else {
         const err = await res.json();
-        alert(err.error || 'Failed to create account');
+        setError(err.error || 'Failed to create account');
       }
     } catch (err) {
       console.error('Error creating account:', err);
-      alert('An error occurred');
+      setError('An unexpected error occurred while creating the account');
     } finally {
       setSubmitting(false);
     }
@@ -196,6 +201,7 @@ export default function Accounts() {
 
   return (
     <div className="space-y-8 pb-12">
+      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
