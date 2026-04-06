@@ -31,11 +31,13 @@ const getTypeStyle = (type: string) =>
 
 interface Props {
   accountId: string;
+  canLog?: boolean;
 }
 
-export default function InteractionLog({ accountId }: Props) {
+export default function InteractionLog({ accountId, canLog = true }: Props) {
   const { user }                  = useAuth();
   const [items, setItems]         = useState<Interaction[]>([]);
+  const [assignees, setAssignees] = useState<Array<{ csmId: string; csmName: string; roleType: string }>>([]);
   const [loading, setLoading]     = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving]       = useState(false);
@@ -45,6 +47,8 @@ export default function InteractionLog({ accountId }: Props) {
     summary:        '',
     nextAction:     '',
     nextActionDate: '',
+    createTask:     false,
+    taskAssignedTo: '',
   });
 
   const fetchItems = async () => {
@@ -59,6 +63,14 @@ export default function InteractionLog({ accountId }: Props) {
   };
 
   useEffect(() => { fetchItems(); }, [accountId]);
+  useEffect(() => {
+    fetch(`/api/accounts/${accountId}/assignments`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setAssignees(data);
+      })
+      .catch((err) => console.error('Failed to fetch assignees', err));
+  }, [accountId]);
 
   const resetForm = () => setForm({
     type:           'Call',
@@ -66,16 +78,24 @@ export default function InteractionLog({ accountId }: Props) {
     summary:        '',
     nextAction:     '',
     nextActionDate: '',
+    createTask:     false,
+    taskAssignedTo: '',
   });
 
   const handleAdd = async () => {
     if (!form.summary.trim()) return;
     setSaving(true);
     try {
+      const payload: any = { ...form };
+      if (!form.nextAction.trim()) {
+        payload.createTask = false;
+        payload.taskAssignedTo = '';
+      }
+
       const res = await fetch(`/api/accounts/${accountId}/interactions`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(form),
+        body:    JSON.stringify(payload),
       });
       if (res.ok) {
         setShowModal(false);
@@ -111,13 +131,15 @@ export default function InteractionLog({ accountId }: Props) {
             {items.length} interaction{items.length !== 1 ? 's' : ''} logged
           </p>
         </div>
-        <button
-          onClick={() => { resetForm(); setShowModal(true); }}
-          className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-xl text-sm font-bold hover:bg-zinc-700 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Log Interaction
-        </button>
+        {canLog && (
+          <button
+            onClick={() => { resetForm(); setShowModal(true); }}
+            className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-xl text-sm font-bold hover:bg-zinc-700 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Log Interaction
+          </button>
+        )}
       </div>
 
       {/* ── Timeline ── */}
@@ -334,6 +356,34 @@ export default function InteractionLog({ accountId }: Props) {
                       onChange={e => setForm({ ...form, nextActionDate: e.target.value })}
                       className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm focus:ring-2 focus:ring-primary outline-none"
                     />
+
+                    <label className="mt-3 flex items-center gap-2 text-xs text-zinc-600">
+                      <input
+                        type="checkbox"
+                        checked={form.createTask}
+                        onChange={e => setForm({ ...form, createTask: e.target.checked })}
+                        className="w-4 h-4 rounded border-zinc-300"
+                      />
+                      Create a follow-up task from this next action
+                    </label>
+
+                    {form.createTask && (
+                      <div className="mt-2">
+                        <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide mb-1.5">
+                          Assign Task To
+                        </label>
+                        <select
+                          value={form.taskAssignedTo}
+                          onChange={(e) => setForm({ ...form, taskAssignedTo: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm focus:ring-2 focus:ring-primary outline-none"
+                        >
+                          <option value="">Myself (default)</option>
+                          {assignees.map((a) => (
+                            <option key={a.csmId} value={a.csmId}>{a.csmName} ({a.roleType})</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </motion.div>
                 )}
               </div>
