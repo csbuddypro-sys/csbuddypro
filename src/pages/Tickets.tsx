@@ -1,482 +1,324 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useAuth } from '../auth';
-import { exportToCSV } from '../lib/csv';
 import Papa from 'papaparse';
 
-type TicketRow = {
+type Ticket = {
   id: string;
+  accountId: string;
   accountName: string;
-  portalUserName: string;
-  portalUserEmail: string;
   title: string;
   description: string | null;
-  ticketType: 'issue' | 'task' | 'feature_request' | string;
-  priority: 'Low' | 'Medium' | 'High' | 'Urgent' | string;
-  status: 'Open' | 'In Progress' | 'Resolved' | 'Closed' | string;
-  accountTier?: string;
-  slaDays?: number;
-  slaDueAt?: string;
-  slaBreached?: boolean;
-  createdAt: string;
+  ticketType: string;
+  status: string;
+  priority: string;
+  assignedTo?: string | null;
+  assignedToName?: string | null;
+  tags?: string | null;
+  attachmentUrl?: string | null;
   updatedAt: string;
+  createdAt: string;
 };
 
-type TicketComment = {
+type Comment = {
   id: string;
   body: string;
-  authorName?: string | null;
+  authorName: string;
+  authorRole: string;
+  attachmentUrl?: string | null;
   createdAt: string;
-  updatedAt: string;
 };
 
+const STATUS_OPTIONS = ['To Do', 'In Progress', 'On Hold', 'Completed', 'Need More Information'];
+const WORK_TYPES = ['issue', 'task', 'feature_request'];
+const PRIORITIES = ['Low', 'Medium', 'High'];
+
 export default function Tickets() {
-  const { user } = useAuth();
-  const [tickets, setTickets] = useState<TicketRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [filters, setFilters] = useState({ search: '', status: 'all', priority: 'all', ticketType: 'all' });
+  const [tickets, setTickets] = useState<Ticket[]>([]);
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([]);
-  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string; email: string }>>([]);
-  const [newTicket, setNewTicket] = useState({
-    accountId: '',
-    portalUserId: '',
-    title: '',
-    description: '',
-    ticketType: 'issue',
-    priority: 'Medium',
-  });
-  const [activeTicket, setActiveTicket] = useState<TicketRow | null>(null);
-  const [comments, setComments] = useState<TicketComment[]>([]);
-  const [commentBody, setCommentBody] = useState('');
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editingBody, setEditingBody] = useState('');
+  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string }>>([]);
+  const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([]);
+  const [filters, setFilters] = useState({ search: '', status: 'all', accountId: 'all', ticketType: 'all' });
   const [error, setError] = useState('');
-  const [importResult, setImportResult] = useState<{ success: number; failed: number; errors: string[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
+  const [selected, setSelected] = useState<Ticket | null>(null);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [commentBody, setCommentBody] = useState('');
+  const [commentAttachment, setCommentAttachment] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [createForm, setCreateForm] = useState({
+    title: '', description: '', accountId: '', portalUserId: '', ticketType: 'issue', priority: 'Medium',
+    attachmentUrl: '', assignedTo: '', tags: '',
+  });
 
   const loadTickets = async () => {
-    setLoading(true);
-    const query = new URLSearchParams();
-    if (filters.search.trim()) query.set('search', filters.search.trim());
-    if (filters.status !== 'all') query.set('status', filters.status);
-    if (filters.priority !== 'all') query.set('priority', filters.priority);
-    if (filters.ticketType !== 'all') query.set('ticketType', filters.ticketType);
-    const res = await fetch(`/api/support-tickets?${query.toString()}`);
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data?.error || 'Failed to load tickets');
-      setLoading(false);
-      return;
-    }
-    setError('');
+    const q = new URLSearchParams();
+    if (filters.search.trim()) q.set('search', filters.search.trim());
+    if (filters.status !== 'all') q.set('status', filters.status);
+    if (filters.accountId !== 'all') q.set('accountId', filters.accountId);
+    if (filters.ticketType !== 'all') q.set('ticketType', filters.ticketType);
+    const res = await fetch(`/api/support-tickets?${q.toString()}`);
+    const data = await res.json().catch(() => []);
+    if (!res.ok) return setError(data?.error || 'Failed to load tickets');
     setTickets(Array.isArray(data) ? data : []);
+    setError('');
     setLoading(false);
   };
 
-  useEffect(() => {
-    loadTickets();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.status, filters.priority, filters.ticketType]);
+  const loadComments = async (ticketId: string) => {
+    const res = await fetch(`/api/support-tickets/${ticketId}/comments`);
+    const data = await res.json().catch(() => []);
+    if (!res.ok) return setError(data?.error || 'Failed to load comments');
+    setComments(Array.isArray(data) ? data : []);
+  };
 
   useEffect(() => {
     const loadOptions = async () => {
       const res = await fetch('/api/support-ticket-options');
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       setAccounts(Array.isArray(data?.accounts) ? data.accounts : []);
       setPortalUsers(Array.isArray(data?.portalUsers) ? data.portalUsers : []);
+      setAssignees(Array.isArray(data?.assignees) ? data.assignees : []);
     };
     loadOptions();
   }, []);
 
-  const statusOptions = ['Open', 'In Progress', 'Resolved', 'Closed'];
-  const priorityOptions = ['Low', 'Medium', 'High', 'Urgent'];
+  useEffect(() => {
+    loadTickets();
+    const i = setInterval(loadTickets, 10000);
+    return () => clearInterval(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters.status, filters.accountId, filters.ticketType]);
 
-  const statusSummary = useMemo(() => ({
-    open: tickets.filter(t => t.status === 'Open').length,
-    inProgress: tickets.filter(t => t.status === 'In Progress').length,
-    resolved: tickets.filter(t => t.status === 'Resolved').length,
-    urgent: tickets.filter(t => t.priority === 'Urgent').length,
-  }), [tickets]);
+  useEffect(() => {
+    if (!selected) return;
+    loadComments(selected.id);
+    const i = setInterval(() => loadComments(selected.id), 10000);
+    return () => clearInterval(i);
+  }, [selected?.id]);
 
-  const updateTicket = async (id: string, patch: Partial<Pick<TicketRow, 'status' | 'priority'>>) => {
-    setUpdatingId(id);
-    const res = await fetch(`/api/support-tickets/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) {
-      setError('Failed to update ticket');
-      setUpdatingId(null);
-      return;
-    }
-    const updated = await res.json();
-    setTickets((prev) => prev.map(t => t.id === id ? { ...t, ...updated } : t));
-    setUpdatingId(null);
-  };
-
-  const onSearch = async (e: FormEvent) => {
-    e.preventDefault();
-    await loadTickets();
-  };
-
-  const visiblePortalUsers = portalUsers.filter((u) => u.accountId === newTicket.accountId);
+  const visiblePortalUsers = useMemo(
+    () => portalUsers.filter((p) => p.accountId === createForm.accountId),
+    [portalUsers, createForm.accountId]
+  );
 
   const createTicket = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newTicket.accountId || !newTicket.portalUserId || !newTicket.title.trim()) return;
     const res = await fetch('/api/support-tickets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...newTicket,
-        title: newTicket.title.trim(),
-        description: newTicket.description.trim(),
-      }),
+      body: JSON.stringify(createForm),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      setError(err?.error || 'Failed to create ticket');
-      return;
-    }
-    setError('');
-    setNewTicket({
-      accountId: '',
-      portalUserId: '',
-      title: '',
-      description: '',
-      ticketType: 'issue',
-      priority: 'Medium',
-    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data?.error || 'Failed to create ticket');
+    setShowCreate(false);
+    setCreateForm({ title: '', description: '', accountId: '', portalUserId: '', ticketType: 'issue', priority: 'Medium', attachmentUrl: '', assignedTo: '', tags: '' });
     await loadTickets();
   };
 
-  const exportTickets = () => {
-    const rows = tickets.map((t) => ({
-      Account: t.accountName,
-      Ticket: t.title,
-      Description: t.description || '',
-      Type: t.ticketType,
-      Priority: t.priority,
-      Status: t.status,
-      Requester: `${t.portalUserName || ''} ${t.portalUserEmail ? `<${t.portalUserEmail}>` : ''}`.trim(),
-      Tier: t.accountTier || '',
-      'SLA Days': t.slaDays || '',
-      'SLA Due': t.slaDueAt ? new Date(t.slaDueAt).toISOString() : '',
-      'SLA Breached': t.slaBreached ? 'Yes' : 'No',
-      CreatedAt: new Date(t.createdAt).toISOString(),
-      UpdatedAt: new Date(t.updatedAt).toISOString(),
-    }));
-    exportToCSV(rows, 'ticket_report');
-  };
-
-  const openComments = async (ticket: TicketRow) => {
-    setActiveTicket(ticket);
-    const res = await fetch(`/api/support-tickets/${ticket.id}/comments`);
-    const data = await res.json();
-    setComments(Array.isArray(data) ? data : []);
+  const saveTicket = async () => {
+    if (!selected) return;
+    const res = await fetch(`/api/support-tickets/${selected.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(selected),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data?.error || 'Failed to save ticket');
+    setSelected(data);
+    await loadTickets();
   };
 
   const addComment = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activeTicket || !commentBody.trim()) return;
-    const res = await fetch(`/api/support-tickets/${activeTicket.id}/comments`, {
+    if (!selected || !commentBody.trim()) return;
+    const res = await fetch(`/api/support-tickets/${selected.id}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: commentBody.trim() }),
+      body: JSON.stringify({ body: commentBody.trim(), attachmentUrl: commentAttachment || null }),
     });
-    if (!res.ok) return setError('Failed to add comment');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data?.error || 'Failed to add comment');
     setCommentBody('');
-    await openComments(activeTicket);
+    setCommentAttachment('');
+    await loadComments(selected.id);
   };
 
-  const saveEditedComment = async () => {
-    if (!activeTicket || !editingCommentId || !editingBody.trim()) return;
-    const res = await fetch(`/api/support-tickets/${activeTicket.id}/comments/${editingCommentId}`, {
+  const saveCommentEdit = async (comment: Comment) => {
+    const res = await fetch(`/api/support-tickets/${selected?.id}/comments/${comment.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: editingBody.trim() }),
+      body: JSON.stringify({ body: comment.body, attachmentUrl: comment.attachmentUrl || null }),
     });
-    if (!res.ok) return setError('Failed to update comment');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data?.error || 'Failed to edit comment');
     setEditingCommentId(null);
-    setEditingBody('');
-    await openComments(activeTicket);
+    if (selected) await loadComments(selected.id);
   };
 
-  const importTickets = async (file: File) => {
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: async (results) => {
-        const rows = (results.data as any[]) || [];
-        let success = 0;
-        const errors: string[] = [];
-        for (const [idx, row] of rows.entries()) {
-          const payload = {
-            accountId: row.accountId,
-            portalUserId: row.portalUserId,
-            title: String(row.title || '').trim(),
-            description: row.description || '',
-            ticketType: row.ticketType || 'issue',
-            priority: row.priority || 'Medium',
-          };
-          const res = await fetch('/api/support-tickets', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-          if (res.ok) success += 1;
-          else {
-            const err = await res.json().catch(() => ({}));
-            errors.push(`Row ${idx + 2}: ${err?.error || 'Invalid ticket data'}`);
-          }
-        }
-        setImportResult({ success, failed: errors.length, errors });
-        await loadTickets();
-      },
-    });
+  const exportTickets = () => {
+    const csv = Papa.unparse(tickets.map((t) => ({
+      id: t.id,
+      title: t.title,
+      customer: t.accountName,
+      workType: t.ticketType,
+      status: t.status,
+      priority: t.priority,
+      assignee: t.assignedToName || '',
+      updatedAt: new Date(t.updatedAt).toISOString(),
+    })));
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tickets-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex items-start justify-between gap-4">
+    <div className="space-y-4 pb-10">
+      <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-900">Ticket Queue</h1>
-          <p className="text-zinc-500 mt-1">
-            {user?.role === 'admin'
-              ? 'Track and prioritize all support tickets across accounts.'
-              : 'Track and prioritize support tickets for your managed accounts.'}
-          </p>
+          <h1 className="text-3xl font-bold text-brand-ink">Ticketing</h1>
+          <p className="text-zinc-500">Jira-style workflow for customer support and product requests.</p>
         </div>
         <div className="flex gap-2">
-          <label className="px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 cursor-pointer">
-            Import CSV
-            <input type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importTickets(f); }} />
-          </label>
-          <button onClick={exportTickets} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
-            Export Tickets
-          </button>
+          <button onClick={exportTickets} className="px-4 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50">Export</button>
+          <button onClick={() => setShowCreate(true)} className="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90">Create Ticket</button>
         </div>
       </div>
-      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
-      {importResult && (
-        <div className="p-3 text-sm rounded-lg border border-zinc-200 bg-white">
-          Imported {importResult.success}, Failed {importResult.failed}
-          {importResult.errors.length > 0 && (
-            <ul className="mt-2 list-disc pl-5 text-rose-700">
-              {importResult.errors.slice(0, 5).map((e) => <li key={e}>{e}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
 
-      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-        <h2 className="text-lg font-semibold text-zinc-900">Create Ticket on Behalf of Customer</h2>
-        <form onSubmit={createTicket} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-          <select
-            value={newTicket.accountId}
-            onChange={(e) => setNewTicket({ ...newTicket, accountId: e.target.value, portalUserId: '' })}
-            className="px-4 py-2 border border-zinc-200 rounded-lg"
-          >
-            <option value="">Select account</option>
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <select
-            value={newTicket.portalUserId}
-            onChange={(e) => setNewTicket({ ...newTicket, portalUserId: e.target.value })}
-            className="px-4 py-2 border border-zinc-200 rounded-lg"
-            disabled={!newTicket.accountId}
-          >
-            <option value="">Select customer contact</option>
-            {visiblePortalUsers.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
-          </select>
-          <input
-            value={newTicket.title}
-            onChange={(e) => setNewTicket({ ...newTicket, title: e.target.value })}
-            placeholder="Ticket title"
-            className="md:col-span-2 px-4 py-2 border border-zinc-200 rounded-lg"
-          />
-          <select value={newTicket.ticketType} onChange={(e) => setNewTicket({ ...newTicket, ticketType: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg">
-            <option value="issue">Issue</option>
-            <option value="task">Task</option>
-            <option value="feature_request">Feature Request</option>
-          </select>
-          <div className="flex flex-col md:flex-row gap-2 md:col-span-2">
-            <select value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg min-w-0">
-              {priorityOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <button
-              type="submit"
-              className="px-4 py-2 bg-primary text-white rounded-lg disabled:opacity-50 w-full md:w-auto"
-              disabled={!newTicket.accountId || !newTicket.portalUserId || !newTicket.title.trim()}
-            >
-              Create
-            </button>
-          </div>
-          <textarea
-            value={newTicket.description}
-            onChange={(e) => setNewTicket({ ...newTicket, description: e.target.value })}
-            placeholder="Description (optional)"
-            className="md:col-span-6 px-4 py-2 border border-zinc-200 rounded-lg"
-          />
-        </form>
+      {error && <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-sm">{error}</div>}
+
+      <div className="bg-white p-4 rounded-xl border border-zinc-200 shadow-sm grid md:grid-cols-4 gap-2">
+        <input value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} placeholder="Search by title/customer..." className="px-3 py-2 border border-zinc-200 rounded-lg" />
+        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+          <option value="all">All Status</option>{STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}
+        </select>
+        <select value={filters.accountId} onChange={(e) => setFilters({ ...filters, accountId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+          <option value="all">All Customers</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <select value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+          <option value="all">All Work Types</option>{WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
+        </select>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-white border border-zinc-200 rounded-xl p-4"><p className="text-xs text-zinc-500">Open</p><p className="text-2xl font-bold text-zinc-900">{statusSummary.open}</p></div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4"><p className="text-xs text-zinc-500">In Progress</p><p className="text-2xl font-bold text-zinc-900">{statusSummary.inProgress}</p></div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4"><p className="text-xs text-zinc-500">Resolved</p><p className="text-2xl font-bold text-zinc-900">{statusSummary.resolved}</p></div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4"><p className="text-xs text-zinc-500">Urgent</p><p className="text-2xl font-bold text-rose-600">{statusSummary.urgent}</p></div>
-      </div>
-
-      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-        <form onSubmit={onSearch} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-          <input
-            value={filters.search}
-            onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-            placeholder="Search by title, description, account"
-            className="md:col-span-2 px-4 py-2 border border-zinc-200 rounded-lg"
-          />
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg">
-            <option value="all">All statuses</option>
-            {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select value={filters.priority} onChange={(e) => setFilters({ ...filters, priority: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg">
-            <option value="all">All priorities</option>
-            {priorityOptions.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <div className="flex flex-col md:flex-row gap-2">
-            <select value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="flex-1 px-4 py-2 border border-zinc-200 rounded-lg min-w-0">
-              <option value="all">All types</option>
-              <option value="issue">Issue</option>
-              <option value="task">Task</option>
-              <option value="feature_request">Feature Request</option>
-            </select>
-            <button type="submit" className="px-4 py-2 bg-primary text-white rounded-lg w-full md:w-auto">Search</button>
-          </div>
-        </form>
-      </div>
-
-      <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="bg-zinc-50 text-zinc-500 uppercase text-xs tracking-wider">
-                <th className="px-4 py-3 font-semibold">Ticket</th>
-                <th className="px-4 py-3 font-semibold">Account</th>
-                <th className="px-4 py-3 font-semibold">Requester</th>
-                <th className="px-4 py-3 font-semibold">Type</th>
-                <th className="px-4 py-3 font-semibold">Priority</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">SLA</th>
-                <th className="px-4 py-3 font-semibold">Created</th>
-                <th className="px-4 py-3 font-semibold">Comments</th>
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-zinc-50 text-zinc-600">
+            <tr>
+              {['Ticket ID', 'Title', 'Customer Name', 'Work Type', 'Status', 'Priority', 'Last Updated'].map((h) => (
+                <th key={h} className="px-4 py-3 text-left font-semibold">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {!loading && tickets.map((t) => (
+              <tr key={t.id} className="hover:bg-primary/5 cursor-pointer" onClick={() => setSelected(t)}>
+                <td className="px-4 py-3 font-mono text-xs">{t.id.slice(0, 8)}</td>
+                <td className="px-4 py-3 font-medium">{t.title}</td>
+                <td className="px-4 py-3">{t.accountName}</td>
+                <td className="px-4 py-3 capitalize">{t.ticketType.replace('_', ' ')}</td>
+                <td className="px-4 py-3">{t.status}</td>
+                <td className="px-4 py-3">{t.priority}</td>
+                <td className="px-4 py-3">{new Date(t.updatedAt).toLocaleString()}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {!loading && tickets.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-zinc-500">No tickets found for the current filters.</td>
-                </tr>
-              )}
-              {tickets.map((t) => (
-                <tr key={t.id} className="hover:bg-zinc-50">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold text-zinc-900">{t.title}</p>
-                    {t.description && <p className="text-xs text-zinc-500 mt-1 line-clamp-2">{t.description}</p>}
-                  </td>
-                  <td className="px-4 py-3 text-zinc-700">{t.accountName}</td>
-                  <td className="px-4 py-3 text-zinc-700">
-                    <p>{t.portalUserName}</p>
-                    <p className="text-xs text-zinc-500">{t.portalUserEmail}</p>
-                  </td>
-                  <td className="px-4 py-3 text-zinc-700">{t.ticketType}</td>
-                    <td className="px-4 py-3">
-                      <select
-                      value={t.priority}
-                      disabled={updatingId === t.id}
-                      onChange={(e) => updateTicket(t.id, { priority: e.target.value })}
-                      className="px-2 py-1 border border-zinc-200 rounded-md"
-                    >
-                      {priorityOptions.map(p => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                  </td>
-                  <td className="px-4 py-3">
-                    <select
-                      value={t.status}
-                      disabled={updatingId === t.id}
-                      onChange={(e) => updateTicket(t.id, { status: e.target.value })}
-                      className="px-2 py-1 border border-zinc-200 rounded-md"
-                    >
-                      {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className={`text-xs font-semibold ${t.slaBreached ? 'text-rose-600' : 'text-zinc-600'}`}>
-                        {t.slaDueAt ? (
-                          <>
-                            {t.slaDays || '-'}d · due {new Date(t.slaDueAt).toLocaleDateString()}
-                          </>
-                        ) : '—'}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-zinc-500">{new Date(t.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-2">
-                        <button onClick={() => openComments(t)} className="px-2 py-1 border border-zinc-200 rounded text-xs hover:bg-zinc-50">
-                          Comments
-                        </button>
-                        <button onClick={() => window.open(`/tickets/${t.id}`, '_blank', 'noopener,noreferrer')} className="px-2 py-1 border border-primary/30 text-primary rounded text-xs hover:bg-primary/5">
-                          Open
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      {activeTicket && (
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-zinc-900">Comments · {activeTicket.title}</h3>
-            <button onClick={() => setActiveTicket(null)} className="text-sm text-zinc-500 hover:text-zinc-700">Close</button>
-          </div>
-          <form onSubmit={addComment} className="space-y-2">
-            <textarea value={commentBody} onChange={(e) => setCommentBody(e.target.value)} placeholder="Add a comment..." className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
-            <button type="submit" className="px-3 py-2 bg-primary text-white rounded-lg text-sm">Add Comment</button>
-          </form>
-          <div className="space-y-2">
-            {comments.length === 0 && <p className="text-sm text-zinc-500">No comments yet.</p>}
-            {comments.map((c) => (
-              <div key={c.id} className="p-3 border border-zinc-100 rounded-lg">
-                <div className="flex items-center justify-between text-xs text-zinc-500">
-                  <span>{c.authorName || 'User'}</span>
-                  <span>{new Date(c.createdAt).toLocaleString()}</span>
+      {(showCreate || selected) && (
+        <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
+          <div className="w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
+            {showCreate && (
+              <form onSubmit={createTicket} className="p-6 space-y-4">
+                <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Create Ticket</h2><button type="button" onClick={() => setShowCreate(false)}>✕</button></div>
+                <input required value={createForm.title} onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} placeholder="Title" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <textarea value={createForm.description} onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} placeholder="Description" className="w-full px-3 py-2 border border-zinc-200 rounded-lg min-h-28" />
+                <div className="grid md:grid-cols-3 gap-3">
+                  <select required value={createForm.accountId} onChange={(e) => setCreateForm({ ...createForm, accountId: e.target.value, portalUserId: '' })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                    <option value="">Customer</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                  <select required value={createForm.portalUserId} onChange={(e) => setCreateForm({ ...createForm, portalUserId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                    <option value="">Customer Requester</option>{visiblePortalUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                  <select value={createForm.ticketType} onChange={(e) => setCreateForm({ ...createForm, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                    {WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
+                  </select>
+                  <select value={createForm.priority} onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                    {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
+                  </select>
+                  <select value={createForm.assignedTo} onChange={(e) => setCreateForm({ ...createForm, assignedTo: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                    <option value="">Assign To</option>{assignees.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.role})</option>)}
+                  </select>
+                  <input value={createForm.tags} onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })} placeholder="Tags (comma separated)" className="px-3 py-2 border border-zinc-200 rounded-lg" />
                 </div>
-                {editingCommentId === c.id ? (
-                  <div className="mt-2 space-y-2">
-                    <textarea value={editingBody} onChange={(e) => setEditingBody(e.target.value)} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
-                    <div className="flex gap-2">
-                      <button onClick={saveEditedComment} type="button" className="px-2 py-1 text-xs bg-primary text-white rounded">Save</button>
-                      <button onClick={() => { setEditingCommentId(null); setEditingBody(''); }} type="button" className="px-2 py-1 text-xs border border-zinc-200 rounded">Cancel</button>
+                <input value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <button className="px-4 py-2 rounded-lg bg-primary text-white">Create Ticket</button>
+              </form>
+            )}
+
+            {selected && (
+              <div className="p-6 grid lg:grid-cols-[2fr_1fr] gap-5">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Ticket Details</h2><button onClick={() => setSelected(null)}>✕</button></div>
+                  <input value={selected.title} onChange={(e) => setSelected({ ...selected, title: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <textarea value={selected.description || ''} onChange={(e) => setSelected({ ...selected, description: e.target.value })} className="w-full min-h-40 px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <input value={selected.attachmentUrl || ''} onChange={(e) => setSelected({ ...selected, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-3">
+                    <h3 className="font-semibold text-zinc-800">Comments</h3>
+                    <form onSubmit={addComment} className="space-y-2">
+                      <textarea value={commentBody} onChange={(e) => setCommentBody(e.target.value)} placeholder="Write a comment..." className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                      <input value={commentAttachment} onChange={(e) => setCommentAttachment(e.target.value)} placeholder="Attachment URL (optional)" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                      <button className="px-3 py-2 rounded-lg bg-primary text-white text-sm">Add Comment</button>
+                    </form>
+                    <div className="space-y-2">
+                      {comments.map((c) => (
+                        <div key={c.id} className="p-3 rounded-lg bg-white border border-zinc-200">
+                          <div className="text-xs text-zinc-500 flex justify-between">
+                            <span>{c.authorName} · {c.authorRole}</span><span>{new Date(c.createdAt).toLocaleString()}</span>
+                          </div>
+                          {editingCommentId === c.id ? (
+                            <div className="space-y-2 mt-2">
+                              <textarea value={c.body} onChange={(e) => setComments((prev) => prev.map((x) => x.id === c.id ? { ...x, body: e.target.value } : x))} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                              <input value={c.attachmentUrl || ''} onChange={(e) => setComments((prev) => prev.map((x) => x.id === c.id ? { ...x, attachmentUrl: e.target.value } : x))} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                              <button type="button" onClick={() => saveCommentEdit(c)} className="px-2 py-1 bg-primary text-white rounded text-xs">Save</button>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="mt-2 text-sm">{c.body}</p>
+                              {c.attachmentUrl && <a href={c.attachmentUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline">Attachment</a>}
+                              <button type="button" onClick={() => setEditingCommentId(c.id)} className="ml-3 text-xs text-zinc-600 underline">Edit</button>
+                            </>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   </div>
-                ) : (
-                  <>
-                    <p className="mt-2 text-sm text-zinc-800 whitespace-pre-wrap">{c.body}</p>
-                    <button
-                      type="button"
-                      onClick={() => { setEditingCommentId(c.id); setEditingBody(c.body); }}
-                      className="mt-2 px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50"
-                    >
-                      Edit
-                    </button>
-                  </>
-                )}
+                </div>
+                <div className="space-y-3 bg-zinc-50 p-4 rounded-xl border border-zinc-200 h-fit">
+                  <h3 className="font-semibold text-zinc-800">Ticket Properties</h3>
+                  <label className="text-xs text-zinc-500">Status</label>
+                  <select value={selected.status} onChange={(e) => setSelected({ ...selected, status: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}</select>
+                  <label className="text-xs text-zinc-500">Customer</label>
+                  <select value={selected.accountId} onChange={(e) => setSelected({ ...selected, accountId: e.target.value, accountName: accounts.find((a) => a.id === e.target.value)?.name || selected.accountName })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                  <label className="text-xs text-zinc-500">Work Type</label>
+                  <select value={selected.ticketType} onChange={(e) => setSelected({ ...selected, ticketType: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}</select>
+                  <label className="text-xs text-zinc-500">Priority</label>
+                  <select value={selected.priority} onChange={(e) => setSelected({ ...selected, priority: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select>
+                  <label className="text-xs text-zinc-500">Assigned To</label>
+                  <select value={selected.assignedTo || ''} onChange={(e) => setSelected({ ...selected, assignedTo: e.target.value || null })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">
+                    <option value="">Unassigned</option>{assignees.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                  <label className="text-xs text-zinc-500">Tags</label>
+                  <input value={selected.tags || ''} onChange={(e) => setSelected({ ...selected, tags: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <p className="text-xs text-zinc-500">Created: {new Date(selected.createdAt).toLocaleString()}</p>
+                  <p className="text-xs text-zinc-500">Last Updated: {new Date(selected.updatedAt).toLocaleString()}</p>
+                  <button onClick={saveTicket} className="w-full px-4 py-2 rounded-lg bg-primary text-white">Save Changes</button>
+                </div>
               </div>
-            ))}
+            )}
           </div>
         </div>
       )}

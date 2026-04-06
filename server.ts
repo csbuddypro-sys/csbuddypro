@@ -432,7 +432,7 @@ async function startServer() {
         accountTier: normalizedTier,
         slaDays,
         slaDueAt,
-        slaBreached: ['Resolved', 'Closed'].includes(ticket.status) ? false : new Date() > slaDueAt,
+        slaBreached: ['Resolved', 'Closed', 'Completed'].includes(ticket.status) ? false : new Date() > slaDueAt,
       };
     }));
   });
@@ -453,16 +453,11 @@ async function startServer() {
       const portalUser = (req as any).portalUser;
       const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, req.params.id)).limit(1);
       if (!ticket || ticket.accountId !== portalUser.accountId) return res.status(404).json({ error: "Ticket not found" });
-      const allowedPriorities = ['Low', 'Medium', 'High', 'Urgent'];
-      const allowedStatuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
-      const { title, description, priority, status } = req.body || {};
-      if (priority && !allowedPriorities.includes(priority)) return res.status(400).json({ error: "Invalid priority value" });
-      if (status && !allowedStatuses.includes(status)) return res.status(400).json({ error: "Invalid status value" });
+      const { title, description, attachmentUrl } = req.body || {};
       const [updated] = await db.update(supportTickets).set({
         title: title !== undefined ? String(title).trim() : ticket.title,
         description: description !== undefined ? String(description).trim() || null : ticket.description,
-        priority: priority || ticket.priority,
-        status: status || ticket.status,
+        attachmentUrl: attachmentUrl !== undefined ? String(attachmentUrl || '') : ticket.attachmentUrl,
         updatedAt: new Date(),
       }).where(eq(supportTickets.id, ticket.id)).returning();
       res.json(updated);
@@ -474,7 +469,7 @@ async function startServer() {
   app.post("/api/portal/tickets", authenticatePortal, async (req, res) => {
     try {
       const portalUser = (req as any).portalUser;
-      const { title, description, ticketType, priority } = req.body || {};
+      const { title, description, ticketType, priority, attachmentUrl, tags } = req.body || {};
       if (!title) return res.status(400).json({ error: "Title is required" });
       const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
       const normalizedTier = normalizeAccountTier(account?.tier);
@@ -488,7 +483,9 @@ async function startServer() {
         description: description || null,
         ticketType: ticketType || 'issue',
         priority: priority || 'Medium',
-        status: 'Open',
+        status: 'To Do',
+        attachmentUrl: attachmentUrl || '',
+        tags: tags || '',
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
@@ -507,15 +504,22 @@ async function startServer() {
       const rows = await db.select({
         id: supportTicketComments.id,
         body: supportTicketComments.body,
+        authorRole: supportTicketComments.authorRole,
+        attachmentUrl: supportTicketComments.attachmentUrl,
         createdAt: supportTicketComments.createdAt,
         updatedAt: supportTicketComments.updatedAt,
-        authorName: portalUsers.name,
+        authorPortalName: portalUsers.name,
+        authorUserName: users.name,
       })
       .from(supportTicketComments)
       .leftJoin(portalUsers, eq(supportTicketComments.authorPortalUserId, portalUsers.id))
-      .where(eq(supportTicketComments.ticketId, req.params.id))
+      .leftJoin(users, eq(supportTicketComments.authorUserId, users.id))
+      .where(and(
+        eq(supportTicketComments.ticketId, req.params.id),
+        eq(supportTicketComments.isInternal, false),
+      ))
       .orderBy(desc(supportTicketComments.createdAt));
-      res.json(rows);
+      res.json(rows.map((r: any) => ({ ...r, authorName: r.authorPortalName || r.authorUserName || 'User' })));
     } catch {
       res.status(500).json({ error: "Failed to fetch comments" });
     }
@@ -524,7 +528,7 @@ async function startServer() {
   app.post("/api/portal/tickets/:id/comments", authenticatePortal, async (req, res) => {
     try {
       const portalUser = (req as any).portalUser;
-      const { body } = req.body || {};
+      const { body, attachmentUrl } = req.body || {};
       if (!String(body || '').trim()) return res.status(400).json({ error: "Comment body is required" });
       const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, req.params.id)).limit(1);
       if (!ticket || ticket.accountId !== portalUser.accountId) return res.status(404).json({ error: "Ticket not found" });
@@ -533,7 +537,9 @@ async function startServer() {
         ticketId: ticket.id,
         accountId: ticket.accountId,
         authorPortalUserId: portalUser.id,
+        authorRole: 'customer',
         body: String(body).trim(),
+        attachmentUrl: attachmentUrl || null,
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
@@ -551,6 +557,7 @@ async function startServer() {
       const status = String(req.query.status || '').trim();
       const priority = String(req.query.priority || '').trim();
       const ticketType = String(req.query.ticketType || '').trim();
+      const accountId = String(req.query.accountId || '').trim();
 
       let scopedAccountIds: string[] = [];
       if (user.role !== 'admin') {
@@ -570,6 +577,7 @@ async function startServer() {
       if (status && status !== 'all') whereClauses.push(eq(supportTickets.status, status));
       if (priority && priority !== 'all') whereClauses.push(eq(supportTickets.priority, priority));
       if (ticketType && ticketType !== 'all') whereClauses.push(eq(supportTickets.ticketType, ticketType));
+      if (accountId && accountId !== 'all') whereClauses.push(eq(supportTickets.accountId, accountId));
       if (search) {
         whereClauses.push(or(
           ilike(supportTickets.title, `%${search}%`),
@@ -591,12 +599,17 @@ async function startServer() {
         ticketType: supportTickets.ticketType,
         priority: supportTickets.priority,
         status: supportTickets.status,
+        assignedTo: supportTickets.assignedTo,
+        assignedToName: users.name,
+        tags: supportTickets.tags,
+        attachmentUrl: supportTickets.attachmentUrl,
         createdAt: supportTickets.createdAt,
         updatedAt: supportTickets.updatedAt,
       })
       .from(supportTickets)
       .leftJoin(accounts, eq(supportTickets.accountId, accounts.id))
       .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
+      .leftJoin(users, eq(supportTickets.assignedTo, users.id))
       .where(whereClauses.length > 0 ? and(...whereClauses) : undefined)
       .orderBy(desc(supportTickets.createdAt));
       const rowsWithSla = await Promise.all(rows.map(async (ticket: any) => {
@@ -608,7 +621,7 @@ async function startServer() {
           accountTier: normalizedTier,
           slaDays,
           slaDueAt,
-          slaBreached: ['Resolved', 'Closed'].includes(ticket.status) ? false : new Date() > slaDueAt,
+          slaBreached: ['Resolved', 'Closed', 'Completed'].includes(ticket.status) ? false : new Date() > slaDueAt,
         };
       }));
 
@@ -633,11 +646,17 @@ async function startServer() {
         ticketType: supportTickets.ticketType,
         priority: supportTickets.priority,
         status: supportTickets.status,
+        assignedTo: supportTickets.assignedTo,
+        assignedToName: users.name,
+        tags: supportTickets.tags,
+        attachmentUrl: supportTickets.attachmentUrl,
+        internalNotes: supportTickets.internalNotes,
         createdAt: supportTickets.createdAt,
         updatedAt: supportTickets.updatedAt,
       }).from(supportTickets)
         .leftJoin(accounts, eq(supportTickets.accountId, accounts.id))
         .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
+        .leftJoin(users, eq(supportTickets.assignedTo, users.id))
         .where(eq(supportTickets.id, req.params.id))
         .limit(1);
       if (!ticket) return res.status(404).json({ error: "Ticket not found" });
@@ -659,16 +678,20 @@ async function startServer() {
     try {
       const user = (req as any).user;
       const ticketId = req.params.id;
-      const allowedStatuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
-      const allowedPriorities = ['Low', 'Medium', 'High', 'Urgent'];
+      const allowedStatuses = ['To Do', 'In Progress', 'On Hold', 'Completed', 'Need More Information', 'Open', 'Resolved', 'Closed'];
+      const allowedPriorities = ['Low', 'Medium', 'High'];
       const allowedTypes = ['issue', 'task', 'feature_request'];
       const nextStatus = req.body?.status;
       const nextPriority = req.body?.priority;
       const nextTitle = req.body?.title;
       const nextDescription = req.body?.description;
       const nextType = req.body?.ticketType;
+      const nextAssignedTo = req.body?.assignedTo;
+      const nextTags = req.body?.tags;
+      const nextAttachmentUrl = req.body?.attachmentUrl;
+      const nextInternalNotes = req.body?.internalNotes;
 
-      if (!nextStatus && !nextPriority && nextTitle === undefined && nextDescription === undefined && !nextType) {
+      if (!nextStatus && !nextPriority && nextTitle === undefined && nextDescription === undefined && !nextType && nextAssignedTo === undefined && nextTags === undefined && nextAttachmentUrl === undefined && nextInternalNotes === undefined) {
         return res.status(400).json({ error: "At least one field is required" });
       }
       if (nextStatus && !allowedStatuses.includes(nextStatus)) {
@@ -709,6 +732,10 @@ async function startServer() {
           ticketType: nextType || existingTicket.ticketType,
           status: nextStatus || existingTicket.status,
           priority: nextPriority || existingTicket.priority,
+          assignedTo: nextAssignedTo !== undefined ? (nextAssignedTo || null) : existingTicket.assignedTo,
+          tags: nextTags !== undefined ? String(nextTags || '') : existingTicket.tags,
+          attachmentUrl: nextAttachmentUrl !== undefined ? String(nextAttachmentUrl || '') : existingTicket.attachmentUrl,
+          internalNotes: nextInternalNotes !== undefined ? String(nextInternalNotes || '') : existingTicket.internalNotes,
           updatedAt: new Date(),
         })
         .where(eq(supportTickets.id, ticketId))
@@ -737,15 +764,19 @@ async function startServer() {
       const rows = await db.select({
         id: supportTicketComments.id,
         body: supportTicketComments.body,
+        authorRole: supportTicketComments.authorRole,
+        attachmentUrl: supportTicketComments.attachmentUrl,
         createdAt: supportTicketComments.createdAt,
         updatedAt: supportTicketComments.updatedAt,
-        authorName: users.name,
+        authorUserName: users.name,
+        authorPortalName: portalUsers.name,
       })
       .from(supportTicketComments)
       .leftJoin(users, eq(supportTicketComments.authorUserId, users.id))
+      .leftJoin(portalUsers, eq(supportTicketComments.authorPortalUserId, portalUsers.id))
       .where(eq(supportTicketComments.ticketId, req.params.id))
       .orderBy(desc(supportTicketComments.createdAt));
-      res.json(rows);
+      res.json(rows.map((r: any) => ({ ...r, authorName: r.authorUserName || r.authorPortalName || 'User' })));
     } catch (err) {
       console.error("Error fetching comments:", err);
       res.status(500).json({ error: "Failed to fetch comments" });
@@ -755,7 +786,7 @@ async function startServer() {
   app.post("/api/support-tickets/:id/comments", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
-      const { body } = req.body || {};
+      const { body, attachmentUrl, isInternal } = req.body || {};
       if (!String(body || '').trim()) return res.status(400).json({ error: "Comment body is required" });
       const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, req.params.id)).limit(1);
       if (!ticket) return res.status(404).json({ error: "Ticket not found" });
@@ -767,12 +798,16 @@ async function startServer() {
         )).limit(1);
         if (canAccess.length === 0) return res.status(403).json({ error: "Forbidden" });
       }
+      const authorRole = user.role === 'admin' ? 'admin' : 'csa';
       const [saved] = await db.insert(supportTicketComments).values({
         id: crypto.randomUUID(),
         ticketId: ticket.id,
         accountId: ticket.accountId,
         authorUserId: user.id,
+        authorRole,
         body: String(body).trim(),
+        attachmentUrl: attachmentUrl || null,
+        isInternal: Boolean(isInternal),
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
@@ -786,7 +821,7 @@ async function startServer() {
   app.patch("/api/support-tickets/:ticketId/comments/:commentId", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
-      const { body } = req.body || {};
+      const { body, attachmentUrl } = req.body || {};
       if (!String(body || '').trim()) return res.status(400).json({ error: "Comment body is required" });
       const [existing] = await db.select().from(supportTicketComments).where(and(
         eq(supportTicketComments.id, req.params.commentId),
@@ -798,6 +833,7 @@ async function startServer() {
       }
       await db.update(supportTicketComments).set({
         body: String(body).trim(),
+        attachmentUrl: attachmentUrl !== undefined ? String(attachmentUrl || '') : existing.attachmentUrl,
         updatedAt: new Date(),
       }).where(eq(supportTicketComments.id, existing.id));
       res.json({ success: true });
@@ -820,7 +856,7 @@ async function startServer() {
           ...assignedRows.map(r => r.accountId),
           ...legacyRows.map(r => r.id),
         ]));
-        if (scopedAccountIds.length === 0) return res.json({ accounts: [], portalUsers: [] });
+        if (scopedAccountIds.length === 0) return res.json({ accounts: [], portalUsers: [], assignees: [] });
       }
 
       const accountRows = user.role === 'admin'
@@ -846,6 +882,7 @@ async function startServer() {
       res.json({
         accounts: accountRows,
         portalUsers: portalRows.filter(u => u.isActive),
+        assignees: await db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(or(eq(users.role, 'admin'), eq(users.role, 'csm'))).orderBy(users.name),
       });
     } catch (err) {
       console.error("Error fetching support ticket options:", err);
@@ -856,7 +893,7 @@ async function startServer() {
   app.post("/api/support-tickets", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
-      const { accountId, portalUserId, title, description, ticketType, priority, status } = req.body || {};
+      const { accountId, portalUserId, title, description, ticketType, priority, status, assignedTo, tags, attachmentUrl, internalNotes } = req.body || {};
       if (!accountId || !portalUserId || !title) {
         return res.status(400).json({ error: "accountId, portalUserId, and title are required" });
       }
@@ -900,7 +937,11 @@ async function startServer() {
         description: description || null,
         ticketType: ticketType || 'issue',
         priority: priority || 'Medium',
-        status: status || 'Open',
+        status: status || 'To Do',
+        assignedTo: assignedTo || null,
+        tags: tags || '',
+        attachmentUrl: attachmentUrl || '',
+        internalNotes: internalNotes || '',
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();

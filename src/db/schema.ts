@@ -34,7 +34,11 @@ export const supportTickets = pgTable("support_tickets", {
   description: text("description"),
   ticketType: text("ticket_type").default("issue").notNull(), // issue, task, feature_request
   priority: text("priority").default("Medium").notNull(),
-  status: text("status").default("Open").notNull(), // Open, In Progress, Resolved, Closed
+  status: text("status").default("To Do").notNull(), // To Do, In Progress, On Hold, Completed, Need More Information
+  assignedTo: uuid("assigned_to").references(() => users.id),
+  tags: text("tags"),
+  attachmentUrl: text("attachment_url"),
+  internalNotes: text("internal_notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -45,7 +49,10 @@ export const supportTicketComments = pgTable("support_ticket_comments", {
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
   authorUserId: uuid("author_user_id").references(() => users.id),
   authorPortalUserId: uuid("author_portal_user_id").references(() => portalUsers.id),
+  authorRole: text("author_role").default("customer").notNull(), // customer, csa, admin
   body: text("body").notNull(),
+  attachmentUrl: text("attachment_url"),
+  isInternal: boolean("is_internal").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -28,7 +28,6 @@ import PlaybookSetup from './pages/PlaybookSetup';
 import PortalAdmin from './pages/PortalAdmin';
 import CustomerPortal from './pages/CustomerPortal';
 import Tickets from './pages/Tickets';
-import TicketDetail from './pages/TicketDetail';
 import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
@@ -74,7 +73,6 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           <Route path="/portal" element={<CustomerPortal />} />
-          <Route path="/portal/tickets/:id" element={<TicketDetail />} />
           {isEmpty ? (
             <>
               <Route path="/signup" element={<Signup />} />
@@ -102,7 +100,6 @@ export default function App() {
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/tickets" element={<Tickets />} />
-                <Route path="/tickets/:id" element={<TicketDetail />} />
                 <Route path="/insights/ai-prioritization" element={<AIPrioritization />} />
                 <Route path="/forms/submissions" element={<FormSubmissions />} />
                 <Route path="/change-password" element={<ChangePassword />} />
