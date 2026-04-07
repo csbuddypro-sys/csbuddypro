@@ -18,6 +18,7 @@ export default function Accounts() {
   const [csms, setCsms] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState('');
   const [formData, setFormData] = useState({
     name: '',
     tier: 'Gold',
@@ -26,7 +27,18 @@ export default function Accounts() {
     mrr: 0,
     employees: 0,
     location: '',
+    billingCycle: '',
+    contractSignedDate: '',
+    paymentReceivedDate: '',
+    subscriptionStartedOn: '',
+    anticipatedGoLiveDate: '',
     renewalDate: new Date().toISOString().split('T')[0],
+    agreementDocUrl: '',
+    phSalesContact: '',
+    modulesPurchased: '',
+    modulesNotAdopted: '',
+    modulesNotAdoptedReason: '',
+    notes: '',
     csmId: '',
   });
 
@@ -40,6 +52,7 @@ export default function Accounts() {
       })
       .catch(err => {
         console.error('Error fetching accounts:', err);
+        setError('Unable to fetch accounts. Please retry.');
         setLoading(false);
       });
   };
@@ -57,18 +70,15 @@ export default function Accounts() {
   }, [user, refreshKey]);
 
   const handleExport = () => {
-    const formattedData = accountsData.map(acc => ({
-      'Name': acc.name,
-      'Tier': acc.tier,
-      'Status': acc.status,
-      'ARR': acc.arr,
-      'MRR': acc.mrr,
-      'Health': acc.health,
-      'CSM Owner': acc.csmName || 'Unassigned',
-      'Renewal Date': new Date(acc.renewalDate).toLocaleDateString(),
-      'Modules': acc.modules,
-      'Churn Risk': acc.churnRisk ? 'Yes' : 'No',
-    }));
+    const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
+    const formattedData = accountsData.map((acc) => {
+      const row: Record<string, any> = {};
+      allKeys.forEach((key) => {
+        const value = (acc as any)[key];
+        row[key] = value instanceof Date ? value.toISOString() : value ?? '';
+      });
+      return row;
+    });
     exportToCSV(formattedData, 'accounts');
   };
 
@@ -100,12 +110,14 @@ export default function Accounts() {
             const data = await res.json();
             setImportResults(data);
             setRefreshKey(prev => prev + 1);
+            setError('');
           } else {
-            alert('Failed to upload data');
+            const err = await res.json().catch(() => ({}));
+            setError(err?.error || 'Failed to upload data');
           }
         } catch (err) {
           console.error('Bulk upload error:', err);
-          alert('An error occurred during upload');
+          setError('An unexpected error occurred during upload');
         } finally {
           setImporting(false);
         }
@@ -159,17 +171,29 @@ export default function Accounts() {
           mrr: 0,
           employees: 0,
           location: '',
+          billingCycle: '',
+          contractSignedDate: '',
+          paymentReceivedDate: '',
+          subscriptionStartedOn: '',
+          anticipatedGoLiveDate: '',
           renewalDate: new Date().toISOString().split('T')[0],
+          agreementDocUrl: '',
+          phSalesContact: '',
+          modulesPurchased: '',
+          modulesNotAdopted: '',
+          modulesNotAdoptedReason: '',
+          notes: '',
           csmId: '',
         });
         setRefreshKey(prev => prev + 1);
+        setError('');
       } else {
         const err = await res.json();
-        alert(err.error || 'Failed to create account');
+        setError(err.error || 'Failed to create account');
       }
     } catch (err) {
       console.error('Error creating account:', err);
-      alert('An error occurred');
+      setError('An unexpected error occurred while creating the account');
     } finally {
       setSubmitting(false);
     }
@@ -177,6 +201,7 @@ export default function Accounts() {
 
   return (
     <div className="space-y-8 pb-12">
+      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
@@ -340,7 +365,7 @@ export default function Accounts() {
       {/* ── Add Account Modal ── */}
       {showAddAccount && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+          <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="px-8 py-6 border-b border-zinc-100 flex items-center justify-between">
               <h2 className="text-xl font-bold text-zinc-900">Add New Account</h2>
               <button
@@ -423,6 +448,74 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, renewalDate: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Employees</label>
+                <input
+                  type="number"
+                  value={formData.employees}
+                  onChange={e => setFormData({ ...formData, employees: Number(e.target.value) })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Location</label>
+                <input
+                  type="text"
+                  value={formData.location}
+                  onChange={e => setFormData({ ...formData, location: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Billing Cycle</label>
+                <select value={formData.billingCycle} onChange={e => setFormData({ ...formData, billingCycle: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select</option>
+                  <option>Monthly</option>
+                  <option>Quarterly</option>
+                  <option>Half Yearly</option>
+                  <option>Yearly</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Contract Signed Date</label>
+                <input type="date" value={formData.contractSignedDate} onChange={e => setFormData({ ...formData, contractSignedDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Payment Received Date</label>
+                <input type="date" value={formData.paymentReceivedDate} onChange={e => setFormData({ ...formData, paymentReceivedDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Subscription Started On</label>
+                <input type="date" value={formData.subscriptionStartedOn} onChange={e => setFormData({ ...formData, subscriptionStartedOn: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Anticipated Go Live Date</label>
+                <input type="date" value={formData.anticipatedGoLiveDate} onChange={e => setFormData({ ...formData, anticipatedGoLiveDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Agreement Doc URL</label>
+                <input type="url" value={formData.agreementDocUrl} onChange={e => setFormData({ ...formData, agreementDocUrl: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">PH Sales Contact</label>
+                <input type="text" value={formData.phSalesContact} onChange={e => setFormData({ ...formData, phSalesContact: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Purchased</label>
+                <input type="text" value={formData.modulesPurchased} onChange={e => setFormData({ ...formData, modulesPurchased: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Not Adopted</label>
+                <input type="text" value={formData.modulesNotAdopted} onChange={e => setFormData({ ...formData, modulesNotAdopted: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Not Adopted Reason</label>
+                <input type="text" value={formData.modulesNotAdoptedReason} onChange={e => setFormData({ ...formData, modulesNotAdoptedReason: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Notes</label>
+                <textarea value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" rows={3} />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">CSM Owner</label>
