@@ -263,8 +263,3 @@ Automation logic can generate operational tasks and notifications based on thres
 - Verify auth session/cookies and role permissions
 - Check browser devtools + server logs for failing endpoint details
 
----
-
-If you want, I can also generate:
-- an **API reference README** (`docs/API.md`) with endpoint-by-endpoint request/response formats, and
-- a **deployment runbook** (`docs/DEPLOYMENT.md`) for Render/Railway/Vercel-style environments.
