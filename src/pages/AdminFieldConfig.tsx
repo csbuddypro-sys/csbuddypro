@@ -27,10 +27,12 @@ export default function AdminFieldConfig() {
   const [saving, setSaving] = useState(false);
   const [isAddingCustom, setIsAddingCustom] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [currencyCode, setCurrencyCode] = useState('USD');
+  const [currencySaving, setCurrencySaving] = useState(false);
   const [newField, setNewField] = useState({
     fieldLabel: '',
     fieldType: 'text',
-    section: 'Custom',
+    section: 'accounts',
     showInTable: false,
     showInDetail: true,
     isRequired: false,
@@ -41,11 +43,40 @@ export default function AdminFieldConfig() {
   const fetchFields = () => {
     fetch('/api/admin/field-config')
       .then(res => { if (!res.ok) throw new Error('Failed to fetch'); return res.json(); })
-      .then(data => { if (Array.isArray(data)) setFields(data); setLoading(false); })
+      .then(data => {
+        if (Array.isArray(data)) {
+          setFields(data.map((f: any) => ({
+            ...f,
+            section: ['accounts', 'contacts', 'form_sales_handoff', 'form_customer_feedback'].includes(f.section)
+              ? f.section
+              : 'accounts',
+          })));
+        }
+        setLoading(false);
+      })
       .catch(err => { console.error('Error fetching fields:', err); setLoading(false); });
   };
 
-  useEffect(() => { fetchFields(); }, []);
+  useEffect(() => {
+    fetchFields();
+    fetch('/api/admin/currency-config')
+      .then(res => res.json())
+      .then(data => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
+      .catch(() => setCurrencyCode('USD'));
+  }, []);
+
+  const saveCurrency = async () => {
+    setCurrencySaving(true);
+    try {
+      await fetch('/api/admin/currency-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currencyCode }),
+      });
+    } finally {
+      setCurrencySaving(false);
+    }
+  };
 
   // ── Save all fields + handle deletions ──
   const handleSave = async () => {
@@ -104,7 +135,7 @@ export default function AdminFieldConfig() {
         setNewField({
           fieldLabel: '',
           fieldType: 'text',
-          section: 'Custom',
+          section: 'accounts',
           showInTable: false,
           showInDetail: true,
           isRequired: false,
@@ -154,10 +185,10 @@ export default function AdminFieldConfig() {
   };
 
   const sections = [
-    { id: 'core',       label: 'Core',       color: 'border-primary',   bg: 'bg-primary/5',   dot: 'bg-primary' },
-    { id: 'financials', label: 'Financials', color: 'border-blue-500',  bg: 'bg-blue-50',     dot: 'bg-blue-500' },
-    { id: 'notes',      label: 'Notes',      color: 'border-amber-500', bg: 'bg-amber-50',    dot: 'bg-amber-500' },
-    { id: 'Custom',     label: 'Custom',     color: 'border-purple-500',bg: 'bg-purple-50',   dot: 'bg-purple-500' },
+    { id: 'accounts', label: 'Accounts', color: 'border-primary', bg: 'bg-primary/5', dot: 'bg-primary' },
+    { id: 'contacts', label: 'Contacts', color: 'border-blue-500', bg: 'bg-blue-50', dot: 'bg-blue-500' },
+    { id: 'form_sales_handoff', label: 'Sales Handoff Form', color: 'border-emerald-500', bg: 'bg-emerald-50', dot: 'bg-emerald-500' },
+    { id: 'form_customer_feedback', label: 'Customer Feedback Form', color: 'border-violet-500', bg: 'bg-violet-50', dot: 'bg-violet-500' },
   ];
 
   if (loading) {
@@ -173,8 +204,8 @@ export default function AdminFieldConfig() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-900">Account Field Configuration</h1>
-          <p className="text-zinc-500 mt-1">Manage visibility, labels, options, and custom fields for customer accounts.</p>
+          <h1 className="text-3xl font-bold text-zinc-900">Field Configuration</h1>
+          <p className="text-zinc-500 mt-1">Manage fields separately for Accounts and Contacts.</p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -197,6 +228,31 @@ export default function AdminFieldConfig() {
              saveStatus === 'error'   ? <><AlertCircle  className="w-4 h-4" /> Error</> :
              saving                   ? 'Saving...' :
              <><Save className="w-4 h-4" /> Save Configuration</>}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col md:flex-row md:items-end gap-3 md:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-zinc-900">Revenue Currency (ARR/MRR)</h2>
+          <p className="text-sm text-zinc-500 mt-1">Set the default currency symbol/format used across account ARR and MRR views.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            value={currencyCode}
+            onChange={(e) => setCurrencyCode(e.target.value)}
+            className="px-4 py-2 border border-zinc-200 rounded-lg bg-white text-sm"
+          >
+            {['USD', 'EUR', 'GBP', 'INR', 'AED', 'CAD', 'AUD', 'SGD'].map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </select>
+          <button
+            onClick={saveCurrency}
+            disabled={currencySaving}
+            className="px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-semibold disabled:opacity-50"
+          >
+            {currencySaving ? 'Saving...' : 'Save Currency'}
           </button>
         </div>
       </div>
@@ -244,7 +300,7 @@ export default function AdminFieldConfig() {
             {sectionFields.length === 0 ? (
               <div className="px-6 py-8 text-center text-sm text-zinc-400 italic">
                 No fields in this section yet.
-                {section.id === 'Custom' && (
+                {section.id === 'accounts' && (
                   <button onClick={() => setIsAddingCustom(true)} className="ml-2 text-primary underline font-medium">
                     Add one
                   </button>
@@ -431,6 +487,20 @@ export default function AdminFieldConfig() {
                     );
                   })}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide mb-1.5">Target Module</label>
+                <select
+                  value={newField.section}
+                  onChange={e => setNewField({ ...newField, section: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm focus:ring-2 focus:ring-primary outline-none"
+                >
+                  <option value="accounts">Accounts</option>
+                  <option value="contacts">Contacts</option>
+                  <option value="form_sales_handoff">Sales Handoff Form</option>
+                  <option value="form_customer_feedback">Customer Feedback Form</option>
+                </select>
               </div>
 
               {/* Dropdown options */}
