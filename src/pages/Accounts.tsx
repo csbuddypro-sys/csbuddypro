@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { FormEvent, ChangeEvent } from 'react';
-import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
 import Papa from 'papaparse';
 import AccountTable from '../components/accounts/AccountTable';
 import { exportToCSV } from '../lib/csv';
@@ -18,6 +18,16 @@ export default function Accounts() {
   const [csms, setCsms] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterPreset, setFilterPreset] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [tierFilter, setTierFilter] = useState('all');
+  const [healthFilter, setHealthFilter] = useState('all');
+  const [renewalFrom, setRenewalFrom] = useState('');
+  const [renewalTo, setRenewalTo] = useState('');
+  const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
   const [formData, setFormData] = useState({
     name: '',
     tier: 'Gold',
@@ -26,7 +36,18 @@ export default function Accounts() {
     mrr: 0,
     employees: 0,
     location: '',
+    billingCycle: '',
+    contractSignedDate: '',
+    paymentReceivedDate: '',
+    subscriptionStartedOn: '',
+    anticipatedGoLiveDate: '',
     renewalDate: new Date().toISOString().split('T')[0],
+    agreementDocUrl: '',
+    phSalesContact: '',
+    modulesPurchased: '',
+    modulesNotAdopted: '',
+    modulesNotAdoptedReason: '',
+    notes: '',
     csmId: '',
   });
 
@@ -40,6 +61,7 @@ export default function Accounts() {
       })
       .catch(err => {
         console.error('Error fetching accounts:', err);
+        setError('Unable to fetch accounts. Please retry.');
         setLoading(false);
       });
   };
@@ -56,19 +78,82 @@ export default function Accounts() {
     }
   }, [user, refreshKey]);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim().toLowerCase()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    if (filterPreset === 'all') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('all');
+      setRenewalFrom('');
+      setRenewalTo('');
+      return;
+    }
+    if (filterPreset === 'at-risk') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('low');
+      return;
+    }
+    if (filterPreset === 'gold') {
+      setTierFilter('Gold');
+      setStatusFilter('all');
+      setHealthFilter('all');
+      return;
+    }
+    if (filterPreset === 'renewing-90') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('all');
+      const now = new Date();
+      const inNinetyDays = new Date(now.getTime() + (90 * 24 * 60 * 60 * 1000));
+      setRenewalFrom(now.toISOString().split('T')[0]);
+      setRenewalTo(inNinetyDays.toISOString().split('T')[0]);
+    }
+  }, [filterPreset]);
+
+  const filteredAccounts = useMemo(() => {
+    const fromTs = renewalFrom ? new Date(renewalFrom).getTime() : null;
+    const toTs = renewalTo ? new Date(renewalTo).getTime() : null;
+    const out = accountsData.filter((a: any) => {
+      const text = `${a.name || ''} ${a.location || ''} ${a.modulesPurchased || ''} ${a.notes || ''}`.toLowerCase();
+      if (debouncedSearch && !text.includes(debouncedSearch)) return false;
+      if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      if (tierFilter !== 'all' && a.tier !== tierFilter) return false;
+      if (healthFilter !== 'all') {
+        const h = Number(a.health || 0);
+        if (healthFilter === 'high' && h < 80) return false;
+        if (healthFilter === 'medium' && (h < 50 || h >= 80)) return false;
+        if (healthFilter === 'low' && h >= 50) return false;
+      }
+      if (fromTs || toTs) {
+        const renewal = a.renewalDate ? new Date(a.renewalDate).getTime() : null;
+        if (!renewal) return false;
+        if (fromTs && renewal < fromTs) return false;
+        if (toTs && renewal > toTs) return false;
+      }
+      return true;
+    });
+    return out.sort((x: any, y: any) => {
+      if (sortBy === 'arr') return Number(y.arr || 0) - Number(x.arr || 0);
+      if (sortBy === 'health') return Number(y.health || 0) - Number(x.health || 0);
+      return new Date(y.updatedAt || y.createdAt || 0).getTime() - new Date(x.updatedAt || x.createdAt || 0).getTime();
+    });
+  }, [accountsData, debouncedSearch, statusFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
+
   const handleExport = () => {
-    const formattedData = accountsData.map(acc => ({
-      'Name': acc.name,
-      'Tier': acc.tier,
-      'Status': acc.status,
-      'ARR': acc.arr,
-      'MRR': acc.mrr,
-      'Health': acc.health,
-      'CSM Owner': acc.csmName || 'Unassigned',
-      'Renewal Date': new Date(acc.renewalDate).toLocaleDateString(),
-      'Modules': acc.modules,
-      'Churn Risk': acc.churnRisk ? 'Yes' : 'No',
-    }));
+    const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
+    const formattedData = accountsData.map((acc) => {
+      const row: Record<string, any> = {};
+      allKeys.forEach((key) => {
+        const value = (acc as any)[key];
+        row[key] = value instanceof Date ? value.toISOString() : value ?? '';
+      });
+      return row;
+    });
     exportToCSV(formattedData, 'accounts');
   };
 
@@ -100,12 +185,14 @@ export default function Accounts() {
             const data = await res.json();
             setImportResults(data);
             setRefreshKey(prev => prev + 1);
+            setError('');
           } else {
-            alert('Failed to upload data');
+            const err = await res.json().catch(() => ({}));
+            setError(err?.error || 'Failed to upload data');
           }
         } catch (err) {
           console.error('Bulk upload error:', err);
-          alert('An error occurred during upload');
+          setError('An unexpected error occurred during upload');
         } finally {
           setImporting(false);
         }
@@ -159,58 +246,103 @@ export default function Accounts() {
           mrr: 0,
           employees: 0,
           location: '',
+          billingCycle: '',
+          contractSignedDate: '',
+          paymentReceivedDate: '',
+          subscriptionStartedOn: '',
+          anticipatedGoLiveDate: '',
           renewalDate: new Date().toISOString().split('T')[0],
+          agreementDocUrl: '',
+          phSalesContact: '',
+          modulesPurchased: '',
+          modulesNotAdopted: '',
+          modulesNotAdoptedReason: '',
+          notes: '',
           csmId: '',
         });
         setRefreshKey(prev => prev + 1);
+        setError('');
       } else {
         const err = await res.json();
-        alert(err.error || 'Failed to create account');
+        setError(err.error || 'Failed to create account');
       }
     } catch (err) {
       console.error('Error creating account:', err);
-      alert('An error occurred');
+      setError('An unexpected error occurred while creating the account');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* ── Header ── */}
+    <div className="space-y-6 pb-12">
+      {error && <div className="p-3 text-sm rounded-xl border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-zinc-900">Customer Accounts</h1>
-          <p className="text-zinc-500 mt-1">Manage and monitor all active customer relationships</p>
+          <p className="text-zinc-500 mt-1">Manage every account with clear health, status, and revenue context.</p>
         </div>
-        <div className="flex gap-3">
-          <button
-            onClick={handleExport}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            Export CSV
-          </button>
+      </div>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm p-4 md:p-5">
+        <div className="flex flex-col xl:flex-row gap-3 xl:items-center">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search account name, location, modules, notes..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
+            />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
+              <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
+              <select value={filterPreset} onChange={(e) => setFilterPreset(e.target.value)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="all">Filter: All Accounts</option>
+                <option value="at-risk">Filter: At Risk</option>
+                <option value="renewing-90">Filter: Renewing in 90 days</option>
+                <option value="gold">Filter: Gold Tier</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
+              <ArrowUpDown className="w-4 h-4 text-zinc-500" />
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="updatedAt">Sort: Last Updated</option>
+                <option value="arr">Sort: ARR (High to Low)</option>
+                <option value="health">Sort: Health (High to Low)</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex gap-2 xl:ml-auto">
+            <button
+              onClick={handleExport}
+              className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export
+            </button>
           {user?.role === 'admin' && (
             <>
               <button
                 onClick={() => setShowBulkImport(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
+                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
               >
                 <Upload className="w-4 h-4" />
-                Bulk Import
+                Import
               </button>
               <button
                 onClick={() => setShowAddAccount(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+                className="flex items-center gap-2 px-4 py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 Add Account
               </button>
             </>
           )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* ── Bulk Import Modal ── */}
       {showBulkImport && (
@@ -340,7 +472,7 @@ export default function Accounts() {
       {/* ── Add Account Modal ── */}
       {showAddAccount && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+          <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="px-8 py-6 border-b border-zinc-100 flex items-center justify-between">
               <h2 className="text-xl font-bold text-zinc-900">Add New Account</h2>
               <button
@@ -425,6 +557,74 @@ export default function Accounts() {
                 />
               </div>
               <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Employees</label>
+                <input
+                  type="number"
+                  value={formData.employees}
+                  onChange={e => setFormData({ ...formData, employees: Number(e.target.value) })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Location</label>
+                <input
+                  type="text"
+                  value={formData.location}
+                  onChange={e => setFormData({ ...formData, location: e.target.value })}
+                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Billing Cycle</label>
+                <select value={formData.billingCycle} onChange={e => setFormData({ ...formData, billingCycle: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select</option>
+                  <option>Monthly</option>
+                  <option>Quarterly</option>
+                  <option>Half Yearly</option>
+                  <option>Yearly</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Contract Signed Date</label>
+                <input type="date" value={formData.contractSignedDate} onChange={e => setFormData({ ...formData, contractSignedDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Payment Received Date</label>
+                <input type="date" value={formData.paymentReceivedDate} onChange={e => setFormData({ ...formData, paymentReceivedDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Subscription Started On</label>
+                <input type="date" value={formData.subscriptionStartedOn} onChange={e => setFormData({ ...formData, subscriptionStartedOn: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Anticipated Go Live Date</label>
+                <input type="date" value={formData.anticipatedGoLiveDate} onChange={e => setFormData({ ...formData, anticipatedGoLiveDate: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Agreement Doc URL</label>
+                <input type="url" value={formData.agreementDocUrl} onChange={e => setFormData({ ...formData, agreementDocUrl: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">PH Sales Contact</label>
+                <input type="text" value={formData.phSalesContact} onChange={e => setFormData({ ...formData, phSalesContact: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Purchased</label>
+                <input type="text" value={formData.modulesPurchased} onChange={e => setFormData({ ...formData, modulesPurchased: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Not Adopted</label>
+                <input type="text" value={formData.modulesNotAdopted} onChange={e => setFormData({ ...formData, modulesNotAdopted: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Modules Not Adopted Reason</label>
+                <input type="text" value={formData.modulesNotAdoptedReason} onChange={e => setFormData({ ...formData, modulesNotAdoptedReason: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Notes</label>
+                <textarea value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl" rows={3} />
+              </div>
+              <div className="space-y-1">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">CSM Owner</label>
                 <select
                   value={formData.csmId}
@@ -458,7 +658,7 @@ export default function Accounts() {
         </div>
       )}
 
-      <AccountTable accounts={accountsData} loading={loading} />
+      <AccountTable accounts={filteredAccounts} loading={loading} />
     </div>
   );
 }

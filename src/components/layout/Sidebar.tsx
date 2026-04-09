@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../auth';
 import {
   LayoutDashboard,
@@ -14,19 +15,39 @@ import {
   PieChart,
   TrendingDown,
   Kanban,
-  Activity
+  Activity,
+  CheckSquare,
+  Contact,
+  FilePlus2,
+  MessageSquarePlus,
+  UsersRound,
+  Workflow,
+  Ticket,
+  BrainCircuit,
+  Bot,
+  DatabaseZap
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import BrandLogo from '../BrandLogo';
 
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
   { icon: Briefcase, label: 'Accounts', path: '/accounts' },
+  { icon: Contact, label: 'Contacts', path: '/contacts' },
+  { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
+  { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
   { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
+  { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
+  { icon: MessageSquarePlus, label: 'Customer Feedback Form', path: '/forms/customer-feedback' },
   { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
   { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
   { icon: TrendingDown, label: 'Churn Records', path: '/churn' },
   { icon: Target, label: 'Goals', path: '/goals' },
   { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
+  { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
+  { icon: Ticket, label: 'Tickets', path: '/tickets' },
+  { icon: BrainCircuit, label: 'AI Predictions', path: '/insights/ai-prioritization' },
+  { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
 ];
 
 const adminItems = [
@@ -34,12 +55,22 @@ const adminItems = [
   { icon: Users, label: 'User Management', path: '/admin/users' },
   { icon: Activity, label: 'Health Config', path: '/admin/health-config' },
   { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
+  { icon: Users, label: 'Portal Setup', path: '/admin/portal' },
+  { icon: Bot, label: 'AI Config', path: '/admin/ai-config' },
 ];
 
 export default function Sidebar() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [notificationCount, setNotificationCount] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/notifications')
+      .then(res => res.json())
+      .then(data => setNotificationCount(Array.isArray(data) ? data.filter((n: any) => !n.isRead).length : 0))
+      .catch(() => setNotificationCount(0));
+  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -47,13 +78,11 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-64 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0">
-      <div className="p-6 border-b border-zinc-100 flex items-center">
-        <img 
-          src="https://i.postimg.cc/PJ9NGTMR/CSBuddy-Pro-(1).png" 
-          alt="CSBuddyPro" 
-          className="h-10 w-auto object-contain" 
-        />
+    <aside className="w-72 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0 shadow-sm">
+      <div className="px-5 py-5 border-b border-zinc-100 bg-gradient-to-b from-zinc-50 to-white">
+        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark />
+        </div>
       </div>
 
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
@@ -104,6 +133,14 @@ export default function Sidebar() {
       </nav>
 
       <div className="p-4 border-t border-zinc-100 space-y-4">
+        <div className="px-2">
+          <div className="flex items-center justify-between rounded-lg border border-secondary/20 bg-secondary/10 px-3 py-2">
+            <span className="text-xs font-semibold text-zinc-700">Action Notifications</span>
+            <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-secondary text-white text-[10px] font-bold px-1.5 py-0.5">
+              {notificationCount}
+            </span>
+          </div>
+        </div>
         <div className="flex items-center gap-3 px-2">
           <div className="w-10 h-10 bg-zinc-100 rounded-full flex items-center justify-center font-bold text-zinc-600">
             {user?.name?.charAt(0) || 'U'}
@@ -123,7 +160,7 @@ export default function Sidebar() {
 
 <button
   onClick={handleLogout}
-  className="... same classes as before ..."
+  className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <LogOut className="w-4 h-4" />
   <span>Logout</span>
