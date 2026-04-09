@@ -78,9 +78,11 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-64 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0">
-      <div className="p-6 border-b border-zinc-100 flex items-center">
-        <BrandLogo className="h-10 w-auto object-contain" />
+    <aside className="w-72 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0 shadow-sm">
+      <div className="px-5 py-5 border-b border-zinc-100 bg-gradient-to-b from-zinc-50 to-white">
+        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark />
+        </div>
       </div>
 
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">

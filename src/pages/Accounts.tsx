@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { FormEvent, ChangeEvent } from 'react';
-import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
 import Papa from 'papaparse';
 import AccountTable from '../components/accounts/AccountTable';
 import { exportToCSV } from '../lib/csv';
@@ -21,6 +21,7 @@ export default function Accounts() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterPreset, setFilterPreset] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
@@ -81,6 +82,38 @@ export default function Accounts() {
     const t = setTimeout(() => setDebouncedSearch(search.trim().toLowerCase()), 300);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    if (filterPreset === 'all') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('all');
+      setRenewalFrom('');
+      setRenewalTo('');
+      return;
+    }
+    if (filterPreset === 'at-risk') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('low');
+      return;
+    }
+    if (filterPreset === 'gold') {
+      setTierFilter('Gold');
+      setStatusFilter('all');
+      setHealthFilter('all');
+      return;
+    }
+    if (filterPreset === 'renewing-90') {
+      setStatusFilter('all');
+      setTierFilter('all');
+      setHealthFilter('all');
+      const now = new Date();
+      const inNinetyDays = new Date(now.getTime() + (90 * 24 * 60 * 60 * 1000));
+      setRenewalFrom(now.toISOString().split('T')[0]);
+      setRenewalTo(inNinetyDays.toISOString().split('T')[0]);
+    }
+  }, [filterPreset]);
 
   const filteredAccounts = useMemo(() => {
     const fromTs = renewalFrom ? new Date(renewalFrom).getTime() : null;
@@ -242,51 +275,74 @@ export default function Accounts() {
   };
 
   return (
-    <div className="space-y-8 pb-12">
-      {error && <div className="p-3 text-sm rounded-lg border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
-      {/* ── Header ── */}
+    <div className="space-y-6 pb-12">
+      {error && <div className="p-3 text-sm rounded-xl border border-rose-200 bg-rose-50 text-rose-700">{error}</div>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold text-zinc-900">Customer Accounts</h1>
-          <p className="text-zinc-500 mt-1">Manage and monitor all active customer relationships</p>
+          <p className="text-zinc-500 mt-1">Manage every account with clear health, status, and revenue context.</p>
         </div>
-        <div className="flex gap-3">
-          <button
-            onClick={handleExport}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            Export CSV
-          </button>
+      </div>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm p-4 md:p-5">
+        <div className="flex flex-col xl:flex-row gap-3 xl:items-center">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search account name, location, modules, notes..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
+            />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
+              <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
+              <select value={filterPreset} onChange={(e) => setFilterPreset(e.target.value)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="all">Filter: All Accounts</option>
+                <option value="at-risk">Filter: At Risk</option>
+                <option value="renewing-90">Filter: Renewing in 90 days</option>
+                <option value="gold">Filter: Gold Tier</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
+              <ArrowUpDown className="w-4 h-4 text-zinc-500" />
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="updatedAt">Sort: Last Updated</option>
+                <option value="arr">Sort: ARR (High to Low)</option>
+                <option value="health">Sort: Health (High to Low)</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex gap-2 xl:ml-auto">
+            <button
+              onClick={handleExport}
+              className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export
+            </button>
           {user?.role === 'admin' && (
             <>
               <button
                 onClick={() => setShowBulkImport(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
+                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
               >
                 <Upload className="w-4 h-4" />
-                Bulk Import
+                Import
               </button>
               <button
                 onClick={() => setShowAddAccount(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+                className="flex items-center gap-2 px-4 py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 Add Account
               </button>
             </>
           )}
+          </div>
         </div>
-      </div>
-      <div className="bg-white border border-zinc-200 rounded-2xl p-4 grid md:grid-cols-4 gap-3">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, location, modules, notes..." className="px-3 py-2 border border-zinc-200 rounded-lg" />
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Status</option>{Array.from(new Set(accountsData.map((a:any)=>a.status).filter(Boolean))).map((s:any)=><option key={s}>{s}</option>)}</select>
-        <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Tier</option>{Array.from(new Set(accountsData.map((a:any)=>a.tier).filter(Boolean))).map((s:any)=><option key={s}>{s}</option>)}</select>
-        <select value={healthFilter} onChange={(e) => setHealthFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Health</option><option value="high">High (80+)</option><option value="medium">Medium (50-79)</option><option value="low">Low (&lt;50)</option></select>
-        <input type="date" value={renewalFrom} onChange={(e) => setRenewalFrom(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg" />
-        <input type="date" value={renewalTo} onChange={(e) => setRenewalTo(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg" />
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="updatedAt">Sort: Last Updated</option><option value="arr">Sort: ARR</option><option value="health">Sort: Health</option></select>
-      </div>
+      </section>
 
       {/* ── Bulk Import Modal ── */}
       {showBulkImport && (
