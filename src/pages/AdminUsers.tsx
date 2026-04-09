@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound, Eye, EyeOff, X, Plus, Edit2, Trash2 } from "lucide-react";
 
 type UserWithStats = {
@@ -95,7 +95,7 @@ export default function AdminUsers() {
     setModalError("");
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setModalError("");
 
