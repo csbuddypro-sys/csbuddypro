@@ -471,7 +471,7 @@ export default function AccountDetail() {
       items.push({ label: 'Account marked as churn risk - add mitigation plan and timeline.', type: 'danger' });
     if (account.status && (account.status.includes('Onboarding') || account.status === 'Self onboarding'))
       items.push({ label: `Status is "${account.status}" - verify go-live plan and dates.`, type: 'info' });
-    const hasPrimary = assignments.some((a: any) => a.roleType === 'Primary' && a.isActive);
+    const hasPrimary = assignments.some((a: any) => String(a.roleType || '').toLowerCase() === 'primary');
     if (!hasPrimary) items.push({ label: 'No Primary CSM assigned - assign an owner to avoid gaps.', type: 'warning' });
     const modulesNotAdopted = account.modulesNotAdopted || customData?.modulesNotAdopted;
     if (modulesNotAdopted) items.push({ label: `Modules not adopted: ${modulesNotAdopted} - identify upsell or adoption plays.`, type: 'info' });
@@ -511,50 +511,53 @@ export default function AccountDetail() {
             <p className="text-zinc-500 mt-1">Account ID: {account.id}</p>
           </div>
         </div>
-        <div className="flex gap-3">
-          {/* ✅ Edit button: Admin + Primary + Payroll only */}
-          {canEdit && (
-            <button onClick={handleEditAccount} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
-              <Edit2 className="w-4 h-4" />
-              Edit Account
-            </button>
-          )}
-          {isAdmin && (
-            <button onClick={() => setShowDeleteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg text-sm font-semibold hover:bg-red-100 transition-colors">
-              <Trash2 className="w-4 h-4" />
-              Delete
-            </button>
-          )}
-          {/* ✅ New QBR: All assigned CSMs can create */}
+        <div className="flex flex-wrap items-center gap-2">
           {canLogInteraction && (
-            <button onClick={() => navigate(`/qbr?accountId=${account.id}`)} className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-medium hover:bg-zinc-800 transition-colors">
-              <Plus className="w-4 h-4" />
+            <button onClick={() => navigate(`/qbr?accountId=${account.id}`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900 text-white rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors">
+              <Plus className="w-3.5 h-3.5" />
               New QBR
             </button>
           )}
-          <button onClick={() => navigate(`/contacts`)} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
-            <Users className="w-4 h-4" />
-            Add Contact
-          </button>
-          <button onClick={() => navigate(`/tickets`)} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
-            <Plus className="w-4 h-4" />
-            Create Ticket
-          </button>
-          <button onClick={() => document.getElementById('activity-timeline')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
-            <Clock className="w-4 h-4" />
-            Log Activity
-          </button>
-          <button onClick={handleExportAccount} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
-            <Download className="w-4 h-4" />
-            Export Full Account
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => navigate(`/contacts`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+              <Users className="w-3.5 h-3.5" />
+              Add Contact
+            </button>
+            <button onClick={() => navigate(`/tickets`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+              <Plus className="w-3.5 h-3.5" />
+              Create Ticket
+            </button>
+            <button onClick={() => document.getElementById('activity-timeline')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+              <Clock className="w-3.5 h-3.5" />
+              Log Activity
+            </button>
+          </div>
+          <div className="h-5 w-px bg-zinc-200 mx-1" />
+          <div className="flex items-center gap-2">
+            {canEdit && (
+              <button onClick={handleEditAccount} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+                <Edit2 className="w-3.5 h-3.5" />
+                Edit
+              </button>
+            )}
+            <button onClick={handleExportAccount} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+              <Download className="w-3.5 h-3.5" />
+              Export
+            </button>
+            {isAdmin && (
+              <button onClick={() => setShowDeleteModal(true)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-semibold hover:bg-red-100 transition-colors">
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
-        {/* Left Column */}
-        <div className="lg:col-span-1 space-y-8">
+        {/* Right Sidebar */}
+        <div className="lg:order-2 lg:col-span-1 space-y-8">
 
           {/* CS Assignees */}
           <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
@@ -606,69 +609,11 @@ export default function AccountDetail() {
             </div>
           </div>
 
-          {/* Client Contacts */}
-          <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
-            <h2 className="text-lg font-bold text-zinc-900 mb-6 flex items-center gap-2">
-              <Briefcase className="w-5 h-5 text-primary" />
-              Client Contacts
-            </h2>
-            <div className="space-y-3">
-              {CRM_CONTACT_ROLES.map(({ key, label }) => {
-                const contact = getContact(key);
-                const isExpanded = expandedContacts.includes(key);
-                return (
-                  <div key={key} className="border border-zinc-100 rounded-xl overflow-hidden">
-                    <button onClick={() => toggleContact(key)} className="w-full p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors">
-                      <div className="flex items-center gap-3">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${contact ? 'bg-primary/10 text-primary' : 'bg-zinc-100 text-zinc-400'}`}>
-                          <Users className="w-4 h-4" />
-                        </div>
-                        <div className="text-left">
-                          <p className="text-sm font-bold text-zinc-900">{label}</p>
-                          {contact && <p className="text-xs text-zinc-500">{contact.name}</p>}
-                        </div>
-                      </div>
-                      {isExpanded ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
-                    </button>
-                    <AnimatePresence>
-                      {isExpanded && (
-                        <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden border-t border-zinc-100 bg-zinc-50/30">
-                          <div className="p-4 space-y-4">
-                            <div className="grid grid-cols-2 gap-4">
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Name</label>
-                                <input type="text" defaultValue={contact?.name} onBlur={e => handleSaveContact(key, { name: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Designation</label>
-                                <input type="text" defaultValue={contact?.designation} onBlur={e => handleSaveContact(key, { designation: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Email</label>
-                                <input type="email" defaultValue={contact?.email} onBlur={e => handleSaveContact(key, { email: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Phone</label>
-                                <input type="text" defaultValue={contact?.phone} onBlur={e => handleSaveContact(key, { phone: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Account Details */}
+          {/* Key Info */}
           <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
             <h2 className="text-lg font-bold text-zinc-900 mb-6 flex items-center gap-2">
               <FileText className="w-5 h-5 text-primary" />
-              Account Details
+              Key Info
             </h2>
             <div className="space-y-1">
               {effectiveStandardFields.map(field => (
@@ -702,8 +647,8 @@ export default function AccountDetail() {
           )}
         </div>
 
-        {/* Right Column */}
-        <div className="lg:col-span-2 space-y-8">
+        {/* Left Main */}
+        <div className="lg:order-1 lg:col-span-2 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
             {/* Health Score */}
@@ -811,6 +756,64 @@ export default function AccountDetail() {
                 </ResponsiveContainer>
               </div>
             )}
+          </div>
+
+          {/* Client Contacts */}
+          <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
+            <h2 className="text-lg font-bold text-zinc-900 mb-6 flex items-center gap-2">
+              <Briefcase className="w-5 h-5 text-primary" />
+              Contacts
+            </h2>
+            <div className="space-y-3">
+              {CRM_CONTACT_ROLES.map(({ key, label }) => {
+                const contact = getContact(key);
+                const isExpanded = expandedContacts.includes(key);
+                return (
+                  <div key={key} className="border border-zinc-100 rounded-xl overflow-hidden">
+                    <button onClick={() => toggleContact(key)} className="w-full p-4 flex items-center justify-between hover:bg-zinc-50 transition-colors">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${contact ? 'bg-primary/10 text-primary' : 'bg-zinc-100 text-zinc-400'}`}>
+                          <Users className="w-4 h-4" />
+                        </div>
+                        <div className="text-left">
+                          <p className="text-sm font-bold text-zinc-900">{label}</p>
+                          {contact && <p className="text-xs text-zinc-500">{contact.name}</p>}
+                        </div>
+                      </div>
+                      {isExpanded ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
+                    </button>
+                    <AnimatePresence>
+                      {isExpanded && (
+                        <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden border-t border-zinc-100 bg-zinc-50/30">
+                          <div className="p-4 space-y-4">
+                            <div className="grid grid-cols-2 gap-4">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Name</label>
+                                <input type="text" defaultValue={contact?.name} onBlur={e => handleSaveContact(key, { name: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Designation</label>
+                                <input type="text" defaultValue={contact?.designation} onBlur={e => handleSaveContact(key, { designation: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Email</label>
+                                <input type="email" defaultValue={contact?.email} onBlur={e => handleSaveContact(key, { email: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-zinc-400 uppercase">Phone</label>
+                                <input type="text" defaultValue={contact?.phone} onBlur={e => handleSaveContact(key, { phone: e.target.value })} className="w-full bg-transparent border-b border-transparent focus:border-primary text-sm outline-none" />
+                              </div>
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 {/* ── Key Metrics Card ── */}
 <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
