@@ -392,6 +392,24 @@ async function startServer() {
     res.json({ success: true });
   });
 
+  app.post("/api/portal/update-password", authenticatePortal, async (req, res) => {
+    try {
+      const portalUser = (req as any).portalUser;
+      const { currentPassword, newPassword } = req.body || {};
+      if (!currentPassword || !newPassword) return res.status(400).json({ error: "currentPassword and newPassword are required" });
+      if (String(newPassword).length < 8) return res.status(400).json({ error: "New password must be at least 8 characters" });
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.id, portalUser.id)).limit(1);
+      if (!user) return res.status(404).json({ error: "Portal user not found" });
+      const valid = await bcrypt.compare(currentPassword, user.password);
+      if (!valid) return res.status(400).json({ error: "Current password is incorrect" });
+      const hashed = await bcrypt.hash(String(newPassword), 10);
+      await db.update(portalUsers).set({ password: hashed }).where(eq(portalUsers.id, portalUser.id));
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ error: "Failed to update password" });
+    }
+  });
+
   app.get("/api/portal/me", authenticatePortal, async (req, res) => {
     try {
       const portalUser = (req as any).portalUser;
