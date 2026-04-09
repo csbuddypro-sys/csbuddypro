@@ -4,11 +4,13 @@ import {
   Users, 
   DollarSign, 
   TrendingDown, 
-  Activity, 
   AlertTriangle, 
-  Plus,
   Calendar,
-  Heart
+  Heart,
+  Bell,
+  ListTodo,
+  Activity,
+  X
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
@@ -17,22 +19,41 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recha
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
+  const [dashboardCounts, setDashboardCounts] = useState<any>(null);
   const navigate = useNavigate();
 
+  const loadStats = async () => {
+    try {
+      const [statsRes, dashboardRes] = await Promise.all([
+        fetch('/api/stats'),
+        fetch('/api/dashboard'),
+      ]);
+      const statsData = await statsRes.json();
+      const dashboardData = await dashboardRes.json();
+      setStats(statsData);
+      setDashboardCounts(dashboardData);
+    } catch (err) {
+      console.error('Error fetching stats:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    fetch('/api/stats')
-      .then(res => res.json())
-      .then(data => {
-        setStats(data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error('Error fetching stats:', err);
-        setLoading(false);
-      });
+    loadStats();
   }, []);
 
-  if (loading || !stats) {
+  const dismissNotification = async (notificationId: string) => {
+    try {
+      const res = await fetch(`/api/notifications/${notificationId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete notification');
+      await loadStats();
+    } catch (err) {
+      console.error('Error deleting notification:', err);
+    }
+  };
+
+  if (loading || !stats || !dashboardCounts) {
     return (
       <div className="animate-pulse space-y-8">
         <div className="h-8 w-48 bg-zinc-200 rounded" />
@@ -59,10 +80,10 @@ export default function Dashboard() {
   onClick={() => {
     if (!stats) return;
     const rows = [
-      { Metric: 'Total Accounts',  Value: stats.totalAccounts },
-      { Metric: 'Total ARR',       Value: stats.totalArr },
-      { Metric: 'Avg Health',      Value: stats.avgHealth },
-      { Metric: 'At-Risk Accounts', Value: stats.atRisk?.length ?? 0 },
+      { Metric: 'Total Accounts',  Value: dashboardCounts.totalAccounts },
+      { Metric: 'Active Accounts', Value: dashboardCounts.activeAccounts },
+      { Metric: 'Churned Accounts', Value: dashboardCounts.churnedAccounts },
+      { Metric: 'At-Risk Accounts', Value: dashboardCounts.atRiskAccounts },
     ];
     const csv = [
       Object.keys(rows[0]).join(','),
@@ -88,7 +109,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <MetricCard 
           title="Total Accounts" 
-          value={stats.totalAccounts.toString()} 
+          value={String(dashboardCounts.totalAccounts)} 
           change="+0%" 
           trend="up" 
           icon={Users} 
@@ -103,19 +124,19 @@ export default function Dashboard() {
           color="primary"
         />
         <MetricCard 
-          title="Avg Health" 
-          value={stats.avgHealth} 
+          title="Active Accounts" 
+          value={String(dashboardCounts.activeAccounts)} 
           change="+0%" 
           trend="up" 
           icon={Heart} 
           color="rose"
         />
         <MetricCard
-  title="NRR"
-  value={stats.nrr ?? 100}
-  change={0}
+  title="Churned Accounts"
+  value={String(dashboardCounts.churnedAccounts)}
+  change="+0%"
   trend="up"
-  icon="Activity"
+  icon={Activity}
   color="primary"
 />
       </div>
@@ -154,7 +175,7 @@ export default function Dashboard() {
             <h2 className="text-lg font-bold text-zinc-900">Quarterly Churn Trend</h2>
             <TrendingDown className="w-5 h-5 text-zinc-400" />
           </div>
-          <ChurnChart />
+          <ChurnChart data={stats.churnTrend || []} />
         </div>
       </div>
 
@@ -206,6 +227,91 @@ export default function Dashboard() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <ListTodo className="w-5 h-5 text-primary" />
+              Auto-Generated Tasks
+            </h2>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
+              {stats.automatedTasks?.length ?? 0}
+            </span>
+          </div>
+          <div className="divide-y divide-zinc-100">
+            {(stats.automatedTasks ?? []).length === 0 && (
+              <div className="p-6 text-sm text-zinc-500">No automated tasks right now.</div>
+            )}
+            {(stats.automatedTasks ?? []).map((task: any) => (
+              <div key={task.id} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-zinc-900">{task.title}</p>
+                    <p className="text-sm text-zinc-600 mt-1">{task.accountName}</p>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      Due {new Date(task.dueDate).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                    task.priority === 'High'
+                      ? 'bg-secondary/15 text-secondary'
+                      : 'bg-primary/10 text-primary'
+                  }`}>
+                    {task.priority}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+          <div className="p-6 border-b border-zinc-100 flex items-center justify-between">
+            <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2">
+              <Bell className="w-5 h-5 text-secondary" />
+              Notifications
+            </h2>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-secondary/15 text-secondary">
+              {stats.notifications?.length ?? 0}
+            </span>
+          </div>
+          <div className="divide-y divide-zinc-100">
+            {(stats.notifications ?? []).length === 0 && (
+              <div className="p-6 text-sm text-zinc-500">No notifications at the moment.</div>
+            )}
+            {(stats.notifications ?? []).map((notification: any) => (
+              <div key={notification.id} className="p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-zinc-900">{notification.message}</p>
+                    <p className="text-sm text-zinc-600 mt-1">{notification.accountName}</p>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                      notification.severity === 'critical'
+                        ? 'bg-rose-100 text-rose-700'
+                        : notification.severity === 'warning'
+                          ? 'bg-secondary/15 text-secondary'
+                          : 'bg-primary/10 text-primary'
+                    }`}>
+                      {notification.severity}
+                    </span>
+                    <button
+                      onClick={() => dismissNotification(notification.id)}
+                      className="rounded p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+                      aria-label="Dismiss notification"
+                      title="Dismiss"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
