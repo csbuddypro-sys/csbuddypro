@@ -16,6 +16,57 @@ import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
+const capabilityModules = [
+  {
+    title: 'Automated Success Playbooks',
+    impact: 'Standardize onboarding and risk recovery workflows.',
+    actionLabel: 'Configure playbooks',
+    route: '/settings/playbooks',
+  },
+  {
+    title: 'Customer Success Plans & Milestones',
+    impact: 'Track customer goals, owners, and due dates in one shared plan.',
+    actionLabel: 'Open goals workspace',
+    route: '/goals',
+  },
+  {
+    title: 'Renewal & Expansion Forecasting',
+    impact: 'Predict renewals, expansion probability, and contract risk earlier.',
+    actionLabel: 'Open pipeline',
+    route: '/pipeline',
+  },
+  {
+    title: 'Voice of Customer (NPS/CSAT/CES)',
+    impact: 'Centralize sentiment trends and connect feedback with account health.',
+    actionLabel: 'Open feedback form',
+    route: '/forms/customer-feedback',
+  },
+  {
+    title: 'Executive Stakeholder Mapping',
+    impact: 'Visualize champions, decision makers, and coverage gaps per account.',
+    actionLabel: 'Open contacts',
+    route: '/contacts',
+  },
+  {
+    title: 'Product Usage Alerting',
+    impact: 'Trigger alerts for drops in adoption, feature inactivity, or no logins.',
+    actionLabel: 'View notifications',
+    route: '/tasks',
+  },
+  {
+    title: 'NPS / CSAT Survey Tracking',
+    impact: 'Capture real survey responses and feed sentiment directly into health scoring.',
+    actionLabel: 'Open feedback form',
+    route: '/forms/customer-feedback',
+  },
+  {
+    title: 'Dynamic Segments & Saved Filters',
+    impact: 'Create reusable account cohorts such as high ARR + low health + near-term renewals.',
+    actionLabel: 'Open accounts',
+    route: '/accounts',
+  },
+];
+
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
