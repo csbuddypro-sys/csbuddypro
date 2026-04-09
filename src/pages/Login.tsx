@@ -51,6 +51,7 @@ export default function Login() {
           <div className="space-y-1">
             <label className="text-sm font-medium text-zinc-700">Email Address</label>
             <input
+              id="login-email"
               type="email"
               required
               value={email}
@@ -63,6 +64,7 @@ export default function Login() {
           <div className="space-y-1">
             <label className="text-sm font-medium text-zinc-700">Password</label>
             <input
+              id="login-password"
               type="password"
               required
               value={password}
@@ -73,6 +75,7 @@ export default function Login() {
           </div>
 
           <button
+            id="login-submit"
             type="submit"
             disabled={loading}
             className="w-full py-2 bg-primary text-white font-medium rounded-lg hover:bg-primary/90 transition-colors flex items-center justify-center disabled:opacity-50"

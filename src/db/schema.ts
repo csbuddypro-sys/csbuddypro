@@ -145,6 +145,16 @@ export const contactAuditLogs = pgTable("contact_audit_logs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const accountAuditLogs = pgTable("account_audit_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  fieldName: text("field_name").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const contactPersonas = pgTable("contact_personas", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull().unique(),

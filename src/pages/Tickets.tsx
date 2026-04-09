@@ -183,22 +183,22 @@ export default function Tickets() {
           <p className="text-zinc-500">Jira-style workflow for customer support and product requests.</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={exportTickets} className="px-4 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50">Export</button>
-          <button onClick={() => setShowCreate(true)} className="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90">Create Ticket</button>
+          <button id="tickets-export-btn" onClick={exportTickets} className="px-4 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50">Export</button>
+          <button id="tickets-create-btn" onClick={() => setShowCreate(true)} className="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90">Create Ticket</button>
         </div>
       </div>
 
       {error && <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-sm">{error}</div>}
 
       <div className="bg-white p-4 rounded-xl border border-zinc-200 shadow-sm grid md:grid-cols-4 gap-2">
-        <input value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} placeholder="Search by title/customer..." className="px-3 py-2 border border-zinc-200 rounded-lg" />
-        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+        <input id="tickets-search-input" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} placeholder="Search by title/customer..." className="px-3 py-2 border border-zinc-200 rounded-lg" />
+        <select id="tickets-status-filter" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
           <option value="all">All Status</option>{STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}
         </select>
-        <select value={filters.accountId} onChange={(e) => setFilters({ ...filters, accountId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+        <select id="tickets-customer-filter" value={filters.accountId} onChange={(e) => setFilters({ ...filters, accountId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
           <option value="all">All Customers</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
-        <select value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+        <select id="tickets-type-filter" value={filters.ticketType} onChange={(e) => setFilters({ ...filters, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
           <option value="all">All Work Types</option>{WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
         </select>
       </div>
@@ -214,7 +214,7 @@ export default function Tickets() {
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {!loading && tickets.map((t) => (
-              <tr key={t.id} className="hover:bg-primary/5 cursor-pointer" onClick={() => setSelected(t)}>
+              <tr key={t.id} className="hover:bg-primary/5 cursor-pointer ticket-row" onClick={() => setSelected(t)}>
                 <td className="px-4 py-3 font-mono text-xs">{t.id.slice(0, 8)}</td>
                 <td className="px-4 py-3 font-medium">{t.title}</td>
                 <td className="px-4 py-3">{t.accountName}</td>
@@ -232,35 +232,35 @@ export default function Tickets() {
         <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
           <div className="w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
             {showCreate && (
-              <form onSubmit={createTicket} className="p-6 space-y-4">
+              <form id="create-ticket-modal" onSubmit={createTicket} className="p-6 space-y-4">
                 <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Create Ticket</h2><button type="button" onClick={() => setShowCreate(false)}>✕</button></div>
-                <input required value={createForm.title} onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} placeholder="Title" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
-                <textarea value={createForm.description} onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} placeholder="Description" className="w-full px-3 py-2 border border-zinc-200 rounded-lg min-h-28" />
+                <input id="create-ticket-title" required value={createForm.title} onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} placeholder="Title" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <textarea id="create-ticket-description" value={createForm.description} onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} placeholder="Description" className="w-full px-3 py-2 border border-zinc-200 rounded-lg min-h-28" />
                 <div className="grid md:grid-cols-3 gap-3">
-                  <select required value={createForm.accountId} onChange={(e) => setCreateForm({ ...createForm, accountId: e.target.value, portalUserId: '' })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="create-ticket-customer" required value={createForm.accountId} onChange={(e) => setCreateForm({ ...createForm, accountId: e.target.value, portalUserId: '' })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     <option value="">Customer</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
-                  <select required value={createForm.portalUserId} onChange={(e) => setCreateForm({ ...createForm, portalUserId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="create-ticket-requester" required value={createForm.portalUserId} onChange={(e) => setCreateForm({ ...createForm, portalUserId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     <option value="">Customer Requester</option>{visiblePortalUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
-                  <select value={createForm.ticketType} onChange={(e) => setCreateForm({ ...createForm, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="create-ticket-type" value={createForm.ticketType} onChange={(e) => setCreateForm({ ...createForm, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     {WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
                   </select>
-                  <select value={createForm.priority} onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="create-ticket-priority" value={createForm.priority} onChange={(e) => setCreateForm({ ...createForm, priority: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     {PRIORITIES.map((p) => <option key={p}>{p}</option>)}
                   </select>
-                  <select value={createForm.assignedTo} onChange={(e) => setCreateForm({ ...createForm, assignedTo: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="create-ticket-assignee" value={createForm.assignedTo} onChange={(e) => setCreateForm({ ...createForm, assignedTo: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     <option value="">Assign To</option>{assignees.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.role})</option>)}
                   </select>
-                  <input value={createForm.tags} onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })} placeholder="Tags (comma separated)" className="px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <input id="create-ticket-tags" value={createForm.tags} onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })} placeholder="Tags (comma separated)" className="px-3 py-2 border border-zinc-200 rounded-lg" />
                 </div>
-                <input value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
-                <button className="px-4 py-2 rounded-lg bg-primary text-white">Create Ticket</button>
+                <input id="create-ticket-attachment" value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <button id="create-ticket-submit" className="px-4 py-2 rounded-lg bg-primary text-white">Create Ticket</button>
               </form>
             )}
 
             {selected && (
-              <div className="p-6 grid lg:grid-cols-[2fr_1fr] gap-5">
+              <div id="ticket-detail-modal" className="p-6 grid lg:grid-cols-[2fr_1fr] gap-5">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Ticket Details</h2><button onClick={() => setSelected(null)}>✕</button></div>
                   <input value={selected.title} onChange={(e) => setSelected({ ...selected, title: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
@@ -300,22 +300,22 @@ export default function Tickets() {
                 <div className="space-y-3 bg-zinc-50 p-4 rounded-xl border border-zinc-200 h-fit">
                   <h3 className="font-semibold text-zinc-800">Ticket Properties</h3>
                   <label className="text-xs text-zinc-500">Status</label>
-                  <select value={selected.status} onChange={(e) => setSelected({ ...selected, status: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}</select>
+                  <select id="ticket-detail-status" value={selected.status} onChange={(e) => setSelected({ ...selected, status: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}</select>
                   <label className="text-xs text-zinc-500">Customer</label>
-                  <select value={selected.accountId} onChange={(e) => setSelected({ ...selected, accountId: e.target.value, accountName: accounts.find((a) => a.id === e.target.value)?.name || selected.accountName })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+                  <select id="ticket-detail-customer" value={selected.accountId} onChange={(e) => setSelected({ ...selected, accountId: e.target.value, accountName: accounts.find((a) => a.id === e.target.value)?.name || selected.accountName })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
                   <label className="text-xs text-zinc-500">Work Type</label>
-                  <select value={selected.ticketType} onChange={(e) => setSelected({ ...selected, ticketType: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}</select>
+                  <select id="ticket-detail-type" value={selected.ticketType} onChange={(e) => setSelected({ ...selected, ticketType: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}</select>
                   <label className="text-xs text-zinc-500">Priority</label>
-                  <select value={selected.priority} onChange={(e) => setSelected({ ...selected, priority: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select>
+                  <select id="ticket-detail-priority" value={selected.priority} onChange={(e) => setSelected({ ...selected, priority: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select>
                   <label className="text-xs text-zinc-500">Assigned To</label>
-                  <select value={selected.assignedTo || ''} onChange={(e) => setSelected({ ...selected, assignedTo: e.target.value || null })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">
+                  <select id="ticket-detail-assignee" value={selected.assignedTo || ''} onChange={(e) => setSelected({ ...selected, assignedTo: e.target.value || null })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg">
                     <option value="">Unassigned</option>{assignees.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                   <label className="text-xs text-zinc-500">Tags</label>
                   <input value={selected.tags || ''} onChange={(e) => setSelected({ ...selected, tags: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
                   <p className="text-xs text-zinc-500">Created: {new Date(selected.createdAt).toLocaleString()}</p>
                   <p className="text-xs text-zinc-500">Last Updated: {new Date(selected.updatedAt).toLocaleString()}</p>
-                  <button onClick={saveTicket} className="w-full px-4 py-2 rounded-lg bg-primary text-white">Save Changes</button>
+                  <button id="ticket-detail-save" onClick={saveTicket} className="w-full px-4 py-2 rounded-lg bg-primary text-white">Save Changes</button>
                 </div>
               </div>
             )}

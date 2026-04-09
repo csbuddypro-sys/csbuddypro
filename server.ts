@@ -8,7 +8,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   accountContacts, fieldConfig, assignmentLogs, onboarding,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
-  portalUsers, supportTickets, portalQuickLinks, aiConfig, supportTicketComments, contactAuditLogs } from './src/db/schema';
+  portalUsers, supportTickets, portalQuickLinks, aiConfig, supportTicketComments, contactAuditLogs, accountAuditLogs } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -474,6 +474,11 @@ async function startServer() {
       const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
       const normalizedTier = normalizeAccountTier(account?.tier);
       const slaDays = await getSlaDaysForTier(normalizedTier);
+      const duplicate = await db.select({ id: supportTickets.id }).from(supportTickets).where(and(
+        eq(supportTickets.accountId, portalUser.accountId),
+        eq(supportTickets.title, String(title).trim()),
+      )).limit(1);
+      if (duplicate.length > 0) return res.status(409).json({ error: "Duplicate ticket title for this customer" });
 
       const [row] = await db.insert(supportTickets).values({
         id: crypto.randomUUID(),
@@ -928,6 +933,11 @@ async function startServer() {
       const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
       const normalizedTier = normalizeAccountTier(account?.tier);
       const slaDays = await getSlaDaysForTier(normalizedTier);
+      const duplicate = await db.select({ id: supportTickets.id }).from(supportTickets).where(and(
+        eq(supportTickets.accountId, accountId),
+        eq(supportTickets.title, String(title).trim()),
+      )).limit(1);
+      if (duplicate.length > 0) return res.status(409).json({ error: "Duplicate ticket title for this customer" });
 
       const [row] = await db.insert(supportTickets).values({
         id: crypto.randomUUID(),
@@ -1592,6 +1602,33 @@ async function startServer() {
     }
   });
 
+  app.get("/api/accounts/:id/full-export", authenticate, async (req, res) => {
+    try {
+      const accountId = req.params.id;
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      const contacts = await db.select().from(accountContacts).where(eq(accountContacts.accountId, accountId));
+      const assignments = await db.select().from(accountAssignments).where(eq(accountAssignments.accountId, accountId));
+      const healthHistory = await db.select().from(accountHealthHistory).where(eq(accountHealthHistory.accountId, accountId));
+      const activity = await db.select().from(assignmentLogs).where(eq(assignmentLogs.accountId, accountId));
+      const accountAudits = await db.select().from(accountAuditLogs).where(eq(accountAuditLogs.accountId, accountId));
+      const contactAudits = await db.select().from(contactAuditLogs).where(eq(contactAuditLogs.accountId, accountId));
+
+      const rows: Record<string, any>[] = [];
+      rows.push({ section: 'account', ...account });
+      contacts.forEach((c) => rows.push({ section: 'contact', ...c }));
+      assignments.forEach((a) => rows.push({ section: 'assignment', ...a }));
+      healthHistory.forEach((h) => rows.push({ section: 'health_history', ...h }));
+      activity.forEach((a) => rows.push({ section: 'activity', ...a }));
+      accountAudits.forEach((a) => rows.push({ section: 'account_audit', ...a }));
+      contactAudits.forEach((a) => rows.push({ section: 'contact_audit', ...a }));
+      res.json(rows);
+    } catch (err) {
+      console.error("Error exporting full account:", err);
+      res.status(500).json({ error: "Failed to export account backup" });
+    }
+  });
+
   app.get("/api/accounts/:id/health-history", authenticate, async (req, res) => {
     try {
       const rows = await db.select({
@@ -1704,7 +1741,24 @@ async function startServer() {
         if (updateData[field] === '') updateData[field] = null;
       });
 
+      const changedFields = Object.keys(updateData).filter((field) => {
+        const oldVal = (existingAccount as any)[field];
+        const newVal = updateData[field];
+        return String(oldVal ?? '') !== String(newVal ?? '');
+      });
+
       await db.update(accounts).set(updateData).where(eq(accounts.id, accountId));
+      for (const fieldName of changedFields) {
+        await db.insert(accountAuditLogs).values({
+          id: crypto.randomUUID(),
+          accountId,
+          fieldName,
+          oldValue: String((existingAccount as any)[fieldName] ?? ''),
+          newValue: String(updateData[fieldName] ?? ''),
+          updatedBy: user?.id || null,
+          createdAt: new Date(),
+        });
+      }
 
       if (updateData.health !== undefined && Number(updateData.health) !== Number(existingAccount.health)) {
         await logHealthPoint({
@@ -1910,6 +1964,17 @@ async function startServer() {
       const contactLogs = await db.select().from(contactAuditLogs)
         .where(eq(contactAuditLogs.accountId, req.params.id))
         .orderBy(desc(contactAuditLogs.createdAt));
+      const accountLogs = await db.select().from(accountAuditLogs)
+        .where(eq(accountAuditLogs.accountId, req.params.id))
+        .orderBy(desc(accountAuditLogs.createdAt));
+      const ticketLogs = await db.select({
+        id: supportTickets.id,
+        title: supportTickets.title,
+        status: supportTickets.status,
+        priority: supportTickets.priority,
+        createdAt: supportTickets.createdAt,
+        updatedAt: supportTickets.updatedAt,
+      }).from(supportTickets).where(eq(supportTickets.accountId, req.params.id)).orderBy(desc(supportTickets.updatedAt));
 
       const userIds = new Set<string>();
       logs.forEach(l => {
@@ -1919,6 +1984,9 @@ async function startServer() {
       });
       contactLogs.forEach((l) => {
         if (l.changedBy) userIds.add(l.changedBy);
+      });
+      accountLogs.forEach((l) => {
+        if (l.updatedBy) userIds.add(l.updatedBy);
       });
 
       const userList = userIds.size > 0
@@ -1948,7 +2016,26 @@ async function startServer() {
         timestamp: log.createdAt,
         createdAt: log.createdAt,
       }));
-      res.json([...formattedLogs, ...formattedContactLogs].sort((a, b) => (
+      const formattedAccountLogs = accountLogs.map((log) => ({
+        id: log.id,
+        type: 'account',
+        action: 'updated',
+        fieldName: log.fieldName,
+        details: `${log.fieldName}: ${log.oldValue || '-'} → ${log.newValue || '-'}`,
+        changedBy: userMap[log.updatedBy || ''] || 'System',
+        timestamp: log.createdAt,
+        createdAt: log.createdAt,
+      }));
+      const formattedTicketLogs = ticketLogs.map((log) => ({
+        id: `ticket-${log.id}`,
+        type: 'ticket',
+        action: 'updated',
+        details: `Ticket "${log.title}" status ${log.status}, priority ${log.priority}`,
+        changedBy: 'System',
+        timestamp: log.updatedAt,
+        createdAt: log.updatedAt,
+      }));
+      res.json([...formattedLogs, ...formattedContactLogs, ...formattedAccountLogs, ...formattedTicketLogs].sort((a, b) => (
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       )));
     } catch (err) {
@@ -2113,6 +2200,67 @@ async function startServer() {
     } catch (err) {
       console.error("Error fetching contacts:", err);
       res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  app.get("/api/contacts/:id", authenticate, async (req, res) => {
+    try {
+      const [row] = await db.select({
+        id: accountContacts.id,
+        accountId: accountContacts.accountId,
+        accountName: accounts.name,
+        contactType: accountContacts.contactType,
+        personaId: accountContacts.personaId,
+        personaName: contactPersonas.name,
+        name: accountContacts.name,
+        designation: accountContacts.designation,
+        email: accountContacts.email,
+        phone: accountContacts.phone,
+        updatedAt: accountContacts.updatedAt,
+      }).from(accountContacts)
+        .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
+        .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id))
+        .where(eq(accountContacts.id, req.params.id))
+        .limit(1);
+      if (!row) return res.status(404).json({ error: "Contact not found" });
+      res.json(row);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch contact" });
+    }
+  });
+
+  app.patch("/api/contacts/:id", authenticate, async (req, res) => {
+    try {
+      const { name, email, phone, designation, personaId, accountId, contactType } = req.body || {};
+      const [existing] = await db.select().from(accountContacts).where(eq(accountContacts.id, req.params.id)).limit(1);
+      if (!existing) return res.status(404).json({ error: "Contact not found" });
+      await db.update(accountContacts).set({
+        name: name ?? existing.name,
+        email: email ?? existing.email,
+        phone: phone ?? existing.phone,
+        designation: designation ?? existing.designation,
+        personaId: personaId ?? existing.personaId,
+        accountId: accountId ?? existing.accountId,
+        contactType: contactType ?? existing.contactType,
+        updatedBy: (req as any).user.id,
+        updatedAt: new Date(),
+      }).where(eq(accountContacts.id, req.params.id));
+      await db.insert(contactAuditLogs).values({
+        id: crypto.randomUUID(),
+        accountId: accountId ?? existing.accountId,
+        contactId: existing.id,
+        action: 'updated',
+        contactType: contactType ?? existing.contactType,
+        name: name ?? existing.name,
+        designation: designation ?? existing.designation,
+        email: email ?? existing.email,
+        phone: phone ?? existing.phone,
+        changedBy: (req as any).user.id,
+        createdAt: new Date(),
+      });
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ error: "Failed to update contact" });
     }
   });
 

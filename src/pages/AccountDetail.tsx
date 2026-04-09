@@ -70,6 +70,8 @@ export default function AccountDetail() {
   const [loading, setLoading] = useState(true);
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteChecked, setDeleteChecked] = useState(false);
   const [expandedContacts, setExpandedContacts] = useState<string[]>([]);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [healthTimeline, setHealthTimeline] = useState<any[]>([]);
@@ -146,8 +148,7 @@ export default function AccountDetail() {
   };
 
   const handleEditAccount = () => {
-    setEditForm({ ...account, customData: account.customData || {} });
-    setIsEditDrawerOpen(true);
+    navigate(`/accounts/${id}/edit`);
   };
 
   const handleSaveAccount = async () => {
@@ -168,12 +169,36 @@ export default function AccountDetail() {
   };
 
   const handleDeleteAccount = async () => {
-    if (!confirm(`Permanently delete "${account.name}"? All related data will also be deleted. This cannot be undone.`)) return;
+    if (!deleteChecked) return;
     try {
+      const exportRes = await fetch(`/api/accounts/${id}/full-export`);
+      const exportRows = await exportRes.json().catch(() => []);
+      if (!exportRes.ok || !Array.isArray(exportRows) || exportRows.length === 0) {
+        alert('Backup failed. Account not deleted.');
+        return;
+      }
+      const keys = Array.from(new Set(exportRows.flatMap((r: any) => Object.keys(r))));
+      const csv = [keys.join(','), ...exportRows.map((r: any) => keys.map((k) => {
+        const val = r[k] === undefined || r[k] === null ? '' : String(r[k]);
+        return /[\",\\n]/.test(val) ? `\"${val.replace(/\"/g, '\"\"')}\"` : val;
+      }).join(','))].join('\\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `account-${String(account.name || 'account').replace(/\\s+/g, '-').toLowerCase()}-${new Date().toISOString().split('T')[0]}-backup.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+
       const res = await fetch(`/api/accounts/${id}`, { method: 'DELETE' });
       if (res.ok) navigate('/accounts');
+      else alert('Delete failed. Backup CSV has been downloaded.');
     } catch (err) {
       console.error('Failed to delete account', err);
+      alert('Backup failed. Account not deleted.');
+    } finally {
+      setShowDeleteModal(false);
+      setDeleteChecked(false);
     }
   };
 
@@ -495,7 +520,7 @@ export default function AccountDetail() {
             </button>
           )}
           {isAdmin && (
-            <button onClick={handleDeleteAccount} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg text-sm font-semibold hover:bg-red-100 transition-colors">
+            <button onClick={() => setShowDeleteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg text-sm font-semibold hover:bg-red-100 transition-colors">
               <Trash2 className="w-4 h-4" />
               Delete
             </button>
@@ -507,6 +532,18 @@ export default function AccountDetail() {
               New QBR
             </button>
           )}
+          <button onClick={() => navigate(`/contacts`)} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+            <Users className="w-4 h-4" />
+            Add Contact
+          </button>
+          <button onClick={() => navigate(`/tickets`)} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+            <Plus className="w-4 h-4" />
+            Create Ticket
+          </button>
+          <button onClick={() => document.getElementById('activity-timeline')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
+            <Clock className="w-4 h-4" />
+            Log Activity
+          </button>
           <button onClick={handleExportAccount} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors">
             <Download className="w-4 h-4" />
             Export Full Account
@@ -897,12 +934,11 @@ export default function AccountDetail() {
           </div>
 
           {/* Activity Feed */}
-          <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
+          <div id="activity-timeline" className="bg-white rounded-2xl border border-zinc-200 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-zinc-100">
               <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2">
                 <Activity className="w-5 h-5 text-zinc-400" />
-                Activity Feed
-                <span className="text-xs font-normal text-zinc-400 ml-1">(CSM assignment changes)</span>
+                Customer 360 Timeline
               </h2>
             </div>
             <div className="divide-y divide-zinc-100 max-h-[400px] overflow-y-auto">
@@ -914,8 +950,8 @@ export default function AccountDetail() {
                     </div>
                     <div className="flex-1">
                       <p className="text-sm text-zinc-900">
-                        <span className="font-bold">{log.adminName}</span> updated {log.roleType} CSM to{' '}
-                        <span className="font-bold">{log.csmName}</span>
+                        <span className="font-bold">{log.changedBy || log.adminName || 'System'}</span>{' '}
+                        {log.details || `${log.action || 'updated'} ${log.type || 'record'}`}
                       </p>
                       <p className="text-xs text-zinc-500 mt-1">{new Date(log.createdAt).toLocaleString()}</p>
                     </div>
@@ -932,6 +968,25 @@ export default function AccountDetail() {
 
         </div>
       </div>
+
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-zinc-200 shadow-2xl p-6 space-y-4">
+            <h3 className="text-xl font-bold text-zinc-900">Delete Account</h3>
+            <p className="text-sm text-zinc-600">
+              This will permanently delete the account. A backup CSV will be downloaded before deletion.
+            </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={deleteChecked} onChange={(e) => setDeleteChecked(e.target.checked)} />
+              I confirm I want to delete this account
+            </label>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => { setShowDeleteModal(false); setDeleteChecked(false); }} className="px-4 py-2 border border-zinc-200 rounded-lg">Cancel</button>
+              <button onClick={handleDeleteAccount} disabled={!deleteChecked} className="px-4 py-2 bg-rose-600 text-white rounded-lg disabled:opacity-50">Backup & Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit Drawer */}
       <AnimatePresence>

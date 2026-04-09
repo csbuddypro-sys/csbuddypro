@@ -20,6 +20,9 @@ import ChangePassword from './pages/ChangePassword';
 import Tasks from './pages/Tasks';
 import Pipeline from './pages/Pipeline';
 import Contacts from './pages/Contacts';
+import AccountEditPage from './pages/AccountEditPage';
+import ContactDetailPage from './pages/ContactDetailPage';
+import ContactEditPage from './pages/ContactEditPage';
 import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
 import SalesHandoffForm from './pages/SalesHandoffForm';
 import PublicForm from './pages/PublicForm';
@@ -87,7 +90,10 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
+                <Route path="/accounts/:id/edit" element={<AccountEditPage />} />
                 <Route path="/contacts" element={<Contacts />} />
+                <Route path="/contacts/:id" element={<ContactDetailPage />} />
+                <Route path="/contacts/:id/edit" element={<ContactEditPage />} />
                 <Route path="/settings/personas" element={<PersonaSetup />} />
                 <Route path="/settings/playbooks" element={<PlaybookSetup />} />
                 <Route path="/forms/customer-feedback" element={<CustomerFeedbackForm />} />

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Papa from 'papaparse';
 import { Download, Upload, Search, Filter, ArrowUpDown } from 'lucide-react';
 
 export default function Contacts() {
+  const navigate = useNavigate();
   const [contacts, setContacts] = useState<any[]>([]);
   const [personas, setPersonas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -118,29 +120,6 @@ export default function Contacts() {
     fetchContacts();
   };
 
-  const editContact = async (contact: any) => {
-    const name = prompt('Name', contact.name || '');
-    if (name === null) return;
-    const designation = prompt('Designation', contact.designation || '') ?? '';
-    const email = prompt('Email', contact.email || '') ?? '';
-    const phone = prompt('Phone', contact.phone || '') ?? '';
-
-    await fetch(`/api/accounts/${contact.accountId}/contacts`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contactId: contact.id,
-        contactType: contact.contactType,
-        name,
-        designation,
-        email,
-        phone,
-        personaId: contact.personaId || null,
-      }),
-    });
-    fetchContacts();
-  };
-
   const deleteContact = async (contact: any) => {
     if (!confirm(`Delete contact "${contact.name}"?`)) return;
     await fetch(`/api/accounts/${contact.accountId}/contacts/${contact.id}`, { method: 'DELETE' });
@@ -234,7 +213,7 @@ export default function Contacts() {
               {loading && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={7}>Loading...</td></tr>}
               {!loading && filtered.length === 0 && <tr><td className="px-6 py-4 text-sm text-zinc-500" colSpan={7}>No contacts found.</td></tr>}
               {filtered.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} className="cursor-pointer hover:bg-zinc-50" onClick={() => navigate(`/contacts/${c.id}`)}>
                   <td className="px-6 py-4 font-medium text-zinc-900">{c.name}</td>
                   <td className="px-6 py-4 text-zinc-700">{c.contactType}</td>
                   <td className="px-6 py-4 text-zinc-700">
@@ -252,8 +231,9 @@ export default function Contacts() {
                   <td className="px-6 py-4 text-zinc-700">{c.phone || '-'}</td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
-                      <button onClick={() => editContact(c)} className="px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50">Edit</button>
-                      <button onClick={() => deleteContact(c)} className="px-2 py-1 text-xs border border-rose-200 text-rose-600 rounded hover:bg-rose-50">Delete</button>
+                      <button onClick={(e) => { e.stopPropagation(); navigate(`/contacts/${c.id}`); }} className="px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50">View</button>
+                      <button onClick={(e) => { e.stopPropagation(); navigate(`/contacts/${c.id}/edit`); }} className="px-2 py-1 text-xs border border-zinc-200 rounded hover:bg-zinc-50">Edit</button>
+                      <button onClick={(e) => { e.stopPropagation(); deleteContact(c); }} className="px-2 py-1 text-xs border border-rose-200 text-rose-600 rounded hover:bg-rose-50">Delete</button>
                     </div>
                   </td>
                 </tr>

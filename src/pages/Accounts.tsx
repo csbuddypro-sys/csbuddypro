@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { FormEvent, ChangeEvent } from 'react';
 import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2 } from 'lucide-react';
 import Papa from 'papaparse';
@@ -19,6 +19,14 @@ export default function Accounts() {
   const [submitting, setSubmitting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [tierFilter, setTierFilter] = useState('all');
+  const [healthFilter, setHealthFilter] = useState('all');
+  const [renewalFrom, setRenewalFrom] = useState('');
+  const [renewalTo, setRenewalTo] = useState('');
+  const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
   const [formData, setFormData] = useState({
     name: '',
     tier: 'Gold',
@@ -68,6 +76,40 @@ export default function Accounts() {
         .catch(err => console.error('Error fetching CSMs:', err));
     }
   }, [user, refreshKey]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim().toLowerCase()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const filteredAccounts = useMemo(() => {
+    const fromTs = renewalFrom ? new Date(renewalFrom).getTime() : null;
+    const toTs = renewalTo ? new Date(renewalTo).getTime() : null;
+    const out = accountsData.filter((a: any) => {
+      const text = `${a.name || ''} ${a.location || ''} ${a.modulesPurchased || ''} ${a.notes || ''}`.toLowerCase();
+      if (debouncedSearch && !text.includes(debouncedSearch)) return false;
+      if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      if (tierFilter !== 'all' && a.tier !== tierFilter) return false;
+      if (healthFilter !== 'all') {
+        const h = Number(a.health || 0);
+        if (healthFilter === 'high' && h < 80) return false;
+        if (healthFilter === 'medium' && (h < 50 || h >= 80)) return false;
+        if (healthFilter === 'low' && h >= 50) return false;
+      }
+      if (fromTs || toTs) {
+        const renewal = a.renewalDate ? new Date(a.renewalDate).getTime() : null;
+        if (!renewal) return false;
+        if (fromTs && renewal < fromTs) return false;
+        if (toTs && renewal > toTs) return false;
+      }
+      return true;
+    });
+    return out.sort((x: any, y: any) => {
+      if (sortBy === 'arr') return Number(y.arr || 0) - Number(x.arr || 0);
+      if (sortBy === 'health') return Number(y.health || 0) - Number(x.health || 0);
+      return new Date(y.updatedAt || y.createdAt || 0).getTime() - new Date(x.updatedAt || x.createdAt || 0).getTime();
+    });
+  }, [accountsData, debouncedSearch, statusFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
 
   const handleExport = () => {
     const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
@@ -235,6 +277,15 @@ export default function Accounts() {
             </>
           )}
         </div>
+      </div>
+      <div className="bg-white border border-zinc-200 rounded-2xl p-4 grid md:grid-cols-4 gap-3">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, location, modules, notes..." className="px-3 py-2 border border-zinc-200 rounded-lg" />
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Status</option>{Array.from(new Set(accountsData.map((a:any)=>a.status).filter(Boolean))).map((s:any)=><option key={s}>{s}</option>)}</select>
+        <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Tier</option>{Array.from(new Set(accountsData.map((a:any)=>a.tier).filter(Boolean))).map((s:any)=><option key={s}>{s}</option>)}</select>
+        <select value={healthFilter} onChange={(e) => setHealthFilter(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="all">All Health</option><option value="high">High (80+)</option><option value="medium">Medium (50-79)</option><option value="low">Low (&lt;50)</option></select>
+        <input type="date" value={renewalFrom} onChange={(e) => setRenewalFrom(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg" />
+        <input type="date" value={renewalTo} onChange={(e) => setRenewalTo(e.target.value)} className="px-3 py-2 border border-zinc-200 rounded-lg" />
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="px-3 py-2 border border-zinc-200 rounded-lg"><option value="updatedAt">Sort: Last Updated</option><option value="arr">Sort: ARR</option><option value="health">Sort: Health</option></select>
       </div>
 
       {/* ── Bulk Import Modal ── */}
@@ -551,7 +602,7 @@ export default function Accounts() {
         </div>
       )}
 
-      <AccountTable accounts={accountsData} loading={loading} />
+      <AccountTable accounts={filteredAccounts} loading={loading} />
     </div>
   );
 }
