@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Papa from 'papaparse';
-import { Download, Upload, Search, Filter, ArrowUpDown } from 'lucide-react';
+import { Download, Upload, Search, Filter, ArrowUpDown, Plus } from 'lucide-react';
 
 export default function Contacts() {
   const navigate = useNavigate();
@@ -135,6 +135,10 @@ export default function Contacts() {
           <p className="text-zinc-500 mt-1">CRM contacts linked to customer accounts.</p>
         </div>
         <div className="flex gap-3">
+          <button onClick={() => navigate('/contacts/new')} className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90">
+            <Plus className="w-4 h-4" />
+            Add Contact
+          </button>
           <button onClick={exportContacts} className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50">
             <Download className="w-4 h-4" />
             Export CSV

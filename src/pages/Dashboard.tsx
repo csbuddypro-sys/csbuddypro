@@ -70,13 +70,19 @@ const capabilityModules = [
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
+  const [dashboardCounts, setDashboardCounts] = useState<any>(null);
   const navigate = useNavigate();
 
   const loadStats = async () => {
     try {
-      const res = await fetch('/api/stats');
-      const data = await res.json();
-      setStats(data);
+      const [statsRes, dashboardRes] = await Promise.all([
+        fetch('/api/stats'),
+        fetch('/api/dashboard'),
+      ]);
+      const statsData = await statsRes.json();
+      const dashboardData = await dashboardRes.json();
+      setStats(statsData);
+      setDashboardCounts(dashboardData);
     } catch (err) {
       console.error('Error fetching stats:', err);
     } finally {
@@ -98,7 +104,7 @@ export default function Dashboard() {
     }
   };
 
-  if (loading || !stats) {
+  if (loading || !stats || !dashboardCounts) {
     return (
       <div className="animate-pulse space-y-8">
         <div className="h-8 w-48 bg-zinc-200 rounded" />
@@ -125,10 +131,10 @@ export default function Dashboard() {
   onClick={() => {
     if (!stats) return;
     const rows = [
-      { Metric: 'Total Accounts',  Value: stats.totalAccounts },
-      { Metric: 'Total ARR',       Value: stats.totalArr },
-      { Metric: 'Avg Health',      Value: stats.avgHealth },
-      { Metric: 'At-Risk Accounts', Value: stats.atRisk?.length ?? 0 },
+      { Metric: 'Total Accounts',  Value: dashboardCounts.totalAccounts },
+      { Metric: 'Active Accounts', Value: dashboardCounts.activeAccounts },
+      { Metric: 'Churned Accounts', Value: dashboardCounts.churnedAccounts },
+      { Metric: 'At-Risk Accounts', Value: dashboardCounts.atRiskAccounts },
     ];
     const csv = [
       Object.keys(rows[0]).join(','),
@@ -154,7 +160,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <MetricCard 
           title="Total Accounts" 
-          value={stats.totalAccounts.toString()} 
+          value={String(dashboardCounts.totalAccounts)} 
           change="+0%" 
           trend="up" 
           icon={Users} 
@@ -169,16 +175,16 @@ export default function Dashboard() {
           color="primary"
         />
         <MetricCard 
-          title="Avg Health" 
-          value={stats.avgHealth} 
+          title="Active Accounts" 
+          value={String(dashboardCounts.activeAccounts)} 
           change="+0%" 
           trend="up" 
           icon={Heart} 
           color="rose"
         />
         <MetricCard
-  title="NRR"
-  value={stats.nrr ?? 100}
+  title="Churned Accounts"
+  value={String(dashboardCounts.churnedAccounts)}
   change="+0%"
   trend="up"
   icon={Activity}

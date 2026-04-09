@@ -23,6 +23,7 @@ import Contacts from './pages/Contacts';
 import AccountEditPage from './pages/AccountEditPage';
 import ContactDetailPage from './pages/ContactDetailPage';
 import ContactEditPage from './pages/ContactEditPage';
+import ContactCreatePage from './pages/ContactCreatePage';
 import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
 import SalesHandoffForm from './pages/SalesHandoffForm';
 import PublicForm from './pages/PublicForm';
@@ -92,6 +93,7 @@ export default function App() {
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/accounts/:id/edit" element={<AccountEditPage />} />
                 <Route path="/contacts" element={<Contacts />} />
+                <Route path="/contacts/new" element={<ContactCreatePage />} />
                 <Route path="/contacts/:id" element={<ContactDetailPage />} />
                 <Route path="/contacts/:id/edit" element={<ContactEditPage />} />
                 <Route path="/settings/personas" element={<PersonaSetup />} />

@@ -70,6 +70,7 @@ async function startServer() {
     const defaultByTier: Record<string, number> = { Bronze: 7, Silver: 6, Gold: 4, Platinum: 2 };
     return defaultByTier[normalizedTier] || 7;
   };
+  const normalizeStatus = (status: any) => String(status || '').trim().toLowerCase();
 
   function authenticatePortal(req: any, res: any, next: any) {
     const token = req.cookies.portal_session;
@@ -2221,6 +2222,42 @@ async function startServer() {
     }
   });
 
+  app.post("/api/contacts", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, name, email, phone, designation, personaId, contactType } = req.body || {};
+      if (!accountId || !name || !contactType) return res.status(400).json({ error: "accountId, name, and contactType are required" });
+
+      const [targetAccount] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!targetAccount) return res.status(404).json({ error: "Account not found" });
+
+      if (user.role !== 'admin') {
+        const assigned = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.accountId, accountId), eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)))
+          .limit(1);
+        if (assigned.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+
+      const [created] = await db.insert(accountContacts).values({
+        id: crypto.randomUUID(),
+        accountId,
+        contactType: String(contactType).toLowerCase(),
+        name,
+        designation: designation || null,
+        email: email || null,
+        phone: phone || null,
+        personaId: personaId || null,
+        updatedBy: user.id,
+        updatedAt: new Date(),
+      }).returning();
+
+      res.json(created);
+    } catch {
+      res.status(500).json({ error: "Failed to create contact" });
+    }
+  });
+
   app.get("/api/contacts/:id", authenticate, async (req, res) => {
     try {
       const [row] = await db.select({
@@ -3427,14 +3464,17 @@ async function startServer() {
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
 
-      const churnedArr = await db.select().from(churnRecords);
-      const totalChurnedArr = churnedArr.reduce((s: number, r: any) => s + Number(r.arrLost || 0), 0);
+      const churnedAccounts = allAccounts.filter((acc) => normalizeStatus(acc.status) === 'churned');
+      const totalChurnedArr = churnedAccounts.reduce((s: number, acc: any) => s + Number(acc.arr || 0), 0);
+      const activeAccounts = allAccounts.filter((acc) => normalizeStatus(acc.status) !== 'churned').length;
       const nrr = totalArr > 0
         ? Math.round(((totalArr) / (totalArr + totalChurnedArr)) * 110)
         : 100;
 
       res.json({
         totalAccounts: allAccounts.length,
+        activeAccounts,
+        churnedAccounts: churnedAccounts.length,
         totalCsms: allUsers.length,
         totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
         activeCsms: allUsers.length,
@@ -3584,6 +3624,32 @@ async function startServer() {
       });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch stats" });
+    }
+  });
+
+  app.get("/api/dashboard", authenticate, async (req, res) => {
+    try {
+      const userId = (req as any).user.id;
+      const userRole = (req as any).user.role;
+      let scopedAccounts: any[] = [];
+
+      if (userRole === 'admin') {
+        scopedAccounts = await db.select().from(accounts);
+      } else {
+        const myAssignments = await db.select({ accountId: accountAssignments.accountId })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true)));
+        const myAccountIds = myAssignments.map((a) => a.accountId);
+        scopedAccounts = myAccountIds.length === 0 ? [] : await db.select().from(accounts).where(inArray(accounts.id, myAccountIds));
+      }
+
+      const totalAccounts = scopedAccounts.length;
+      const churnedAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) === 'churned').length;
+      const activeAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) !== 'churned').length;
+      const atRiskAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) === 'at risk' || Number(a.health || 0) < 60).length;
+      res.json({ totalAccounts, activeAccounts, churnedAccounts, atRiskAccounts });
+    } catch {
+      res.status(500).json({ error: "Failed to fetch dashboard counts" });
     }
   });
 
@@ -3793,33 +3859,47 @@ async function startServer() {
     try {
       const userId   = (req as any).user.id;
       const userRole = (req as any).user.role;
-      let rows;
-      if (userRole === 'admin') {
-        rows = await db.select({
-          id: churnRecords.id, accountId: churnRecords.accountId, accountName: accounts.name,
-          csmId: churnRecords.csmId, csmName: users.name,
-          churnDate: churnRecords.churnDate, reason: churnRecords.reason,
-          arrLost: churnRecords.arrLost, mrrLost: churnRecords.mrrLost,
-          quarter: churnRecords.quarter, notes: churnRecords.notes,
-        })
-        .from(churnRecords)
-        .leftJoin(accounts, eq(churnRecords.accountId, accounts.id))
-        .leftJoin(users, eq(churnRecords.csmId, users.id))
-        .orderBy(desc(churnRecords.churnDate));
-      } else {
-        rows = await db.select({
-          id: churnRecords.id, accountId: churnRecords.accountId, accountName: accounts.name,
-          csmId: churnRecords.csmId, csmName: users.name,
-          churnDate: churnRecords.churnDate, reason: churnRecords.reason,
-          arrLost: churnRecords.arrLost, mrrLost: churnRecords.mrrLost,
-          quarter: churnRecords.quarter, notes: churnRecords.notes,
-        })
-        .from(churnRecords)
-        .leftJoin(accounts, eq(churnRecords.accountId, accounts.id))
-        .leftJoin(users, eq(churnRecords.csmId, users.id))
-        .where(eq(churnRecords.csmId, userId))
-        .orderBy(desc(churnRecords.churnDate));
-      }
+      const records = userRole === 'admin'
+        ? await db.select({
+            id: accounts.id,
+            accountId: accounts.id,
+            accountName: accounts.name,
+            csmId: accounts.csmId,
+            csmName: users.name,
+            churnDate: accounts.createdAt,
+            arrLost: accounts.arr,
+            mrrLost: accounts.mrr,
+            notes: accounts.notes,
+            status: accounts.status,
+          }).from(accounts).leftJoin(users, eq(accounts.csmId, users.id)).orderBy(desc(accounts.createdAt))
+        : await db.select({
+            id: accounts.id,
+            accountId: accounts.id,
+            accountName: accounts.name,
+            csmId: accounts.csmId,
+            csmName: users.name,
+            churnDate: accounts.createdAt,
+            arrLost: accounts.arr,
+            mrrLost: accounts.mrr,
+            notes: accounts.notes,
+            status: accounts.status,
+          }).from(accounts).leftJoin(users, eq(accounts.csmId, users.id)).where(eq(accounts.csmId, userId)).orderBy(desc(accounts.createdAt));
+
+      const rows = records
+        .filter((r: any) => normalizeStatus(r.status) === 'churned')
+        .map((r: any) => ({
+          id: r.id,
+          accountId: r.accountId,
+          accountName: r.accountName,
+          csmId: r.csmId,
+          csmName: r.csmName,
+          churnDate: r.churnDate,
+          reason: 'Status set to Churned',
+          arrLost: String(r.arrLost || 0),
+          mrrLost: String(r.mrrLost || 0),
+          quarter: '',
+          notes: r.notes || '',
+        }));
       res.json(rows);
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch churn records" });
@@ -3827,16 +3907,16 @@ async function startServer() {
   });
 
   app.post("/api/churn-records", authenticate, isAdmin, async (req, res) => {
-    const { accountId, reason, arrLost, mrrLost, quarter, notes } = req.body;
+    const { accountId, reason, notes } = req.body;
     try {
-      const [row] = await db.insert(churnRecords).values({
-        id: crypto.randomUUID(),
-        accountId, csmId: (req as any).user.id,
-        churnDate: new Date(),
-        reason, arrLost: String(arrLost), mrrLost: String(mrrLost),
-        quarter, notes,
-      }).returning();
-      res.json(row);
+      if (!accountId) return res.status(400).json({ error: "accountId is required" });
+      const [existing] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!existing) return res.status(404).json({ error: "Account not found" });
+      await db.update(accounts).set({
+        status: 'Churned',
+        notes: notes || reason || existing.notes,
+      }).where(eq(accounts.id, accountId));
+      res.json({ success: true, accountId });
     } catch (err) {
       res.status(500).json({ error: "Failed to create churn record" });
     }
