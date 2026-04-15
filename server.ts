@@ -2046,8 +2046,8 @@ async function startServer() {
       });
       res.json({ success: true });
     } catch (err) {
-      console.error("Error saving assignment:", err);
-      res.status(500).json({ error: "Failed to save assignment" });
+      console.error("Error saving customer feedback:", err);
+      res.status(500).json({ error: "Failed to save customer feedback" });
     }
   });
 
