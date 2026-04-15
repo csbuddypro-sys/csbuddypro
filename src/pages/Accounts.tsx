@@ -31,7 +31,7 @@ export default function Accounts() {
   const [formData, setFormData] = useState({
     name: '',
     tier: 'Gold',
-    status: 'Kickoff Pending',
+    status: 'active',
     arr: 0,
     mrr: 0,
     employees: 0,
@@ -241,7 +241,7 @@ export default function Accounts() {
         setFormData({
           name: '',
           tier: 'Gold',
-          status: 'Live',
+          status: 'active',
           arr: 0,
           mrr: 0,
           employees: 0,
@@ -514,16 +514,9 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, status: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 >
-                  <option>Kickoff Pending</option>
-                  <option>Onboarding in Progress</option>
-                  <option>Kickoff Done</option>
-                  <option>Go-Live Pending</option>
-                  <option>Live</option>
-                  <option>Account Transition in Progress</option>
-                  <option>Upsell / Cross-sell Opportunity</option>
-                  <option>At Risk</option>
-                  <option>Churned</option>
-                  <option>Paused</option>
+                  <option value="active">active</option>
+                  <option value="at risk">at risk</option>
+                  <option value="churned">churned</option>
                 </select>
               </div>
               <div className="space-y-1">

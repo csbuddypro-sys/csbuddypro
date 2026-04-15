@@ -7,6 +7,7 @@ type FieldDef = {
   fieldType: 'text' | 'number' | 'date' | 'url' | 'textarea';
   isCustom?: boolean;
 };
+const STATUS_OPTIONS = ['active', 'at risk', 'churned'];
 
 const DEFAULT_SECTION_FIELDS: Array<{ section: string; fields: FieldDef[] }> = [
   {
@@ -130,6 +131,23 @@ export default function AccountEditPage() {
 
   const renderInput = (field: FieldDef) => {
     const value = getValue(field);
+    if (field.fieldKey === 'status') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          {STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'health') {
+      return (
+        <input
+          type="number"
+          value={String(value)}
+          disabled
+          className={`${inputClassName} bg-zinc-100 text-zinc-500 cursor-not-allowed`}
+        />
+      );
+    }
     if (field.fieldType === 'textarea') {
       return (
         <textarea

@@ -71,6 +71,79 @@ async function startServer() {
     return defaultByTier[normalizedTier] || 7;
   };
   const normalizeStatus = (status: any) => String(status || '').trim().toLowerCase();
+  const ALLOWED_ACCOUNT_STATUSES = ['active', 'at risk', 'churned'];
+  const isValidAccountStatus = (status: any) => ALLOWED_ACCOUNT_STATUSES.includes(normalizeStatus(status));
+
+  const computeQuarter = (dateValue: Date | string) => {
+    const d = new Date(dateValue);
+    const q = Math.floor(d.getUTCMonth() / 3) + 1;
+    return `Q${q} ${d.getUTCFullYear()}`;
+  };
+
+  const calculateAccountHealth = async (accountId: string) => {
+    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+    if (!account) throw new Error('Account not found');
+
+    const now = new Date();
+    const [lastContact] = await db.select({ createdAt: interactions.createdAt })
+      .from(interactions).where(eq(interactions.accountId, accountId)).orderBy(desc(interactions.createdAt)).limit(1);
+    const qbrRows = await db.select().from(qbr).where(eq(qbr.accountId, accountId));
+    const ticketRows = await db.select().from(supportTickets).where(eq(supportTickets.accountId, accountId));
+    const feedbackRows = await db.select().from(customerFeedback).where(eq(customerFeedback.accountId, accountId)).orderBy(desc(customerFeedback.createdAt));
+
+    const daysSinceContact = lastContact?.createdAt ? Math.ceil((now.getTime() - new Date(lastContact.createdAt).getTime()) / (1000 * 60 * 60 * 24)) : 999;
+    const lastContactScore = daysSinceContact <= 7 ? 100 : daysSinceContact <= 30 ? 80 : daysSinceContact <= 60 ? 60 : 35;
+
+    const completedQbrs = qbrRows.filter((r) => String(r.status || '').toLowerCase() === 'completed').length;
+    const qbrCompletionScore = qbrRows.length === 0 ? 60 : Math.round((completedQbrs / qbrRows.length) * 100);
+
+    const openTickets = ticketRows.filter((t) => !['resolved', 'closed', 'completed'].includes(String(t.status || '').toLowerCase())).length;
+    const supportLoadScore = openTickets === 0 ? 100 : openTickets <= 2 ? 80 : openTickets <= 5 ? 60 : 35;
+    const featureRequests = ticketRows.filter((t) => String(t.ticketType || '').toLowerCase() === 'feature_request').length;
+    const featureScore = featureRequests <= 1 ? 90 : featureRequests <= 3 ? 75 : 55;
+
+    const renewalDays = account.renewalDate ? Math.ceil((new Date(account.renewalDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : 999;
+    const renewalScore = renewalDays > 180 ? 100 : renewalDays > 90 ? 85 : renewalDays > 30 ? 65 : renewalDays > 0 ? 45 : 20;
+
+    const latestQbr = qbrRows.sort((a, b) => new Date(b.createdAt as any).getTime() - new Date(a.createdAt as any).getTime())[0];
+    const qbrOutcome = String(latestQbr?.outcome || '').toLowerCase();
+    const qbrOutcomeScore = qbrOutcome.includes('positive') ? 100 : qbrOutcome.includes('negative') ? 40 : 70;
+
+    const latestFeedback = feedbackRows[0];
+    const csat = Number(latestFeedback?.csat ?? 0);
+    const nps = Number(latestFeedback?.nps ?? 0);
+    const csatScore = latestFeedback ? Math.round((((csat / 5) * 50) + ((nps / 10) * 50)) || 0) : 65;
+
+    const purchased = String(account.modulesPurchased || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const notAdopted = String(account.modulesNotAdopted || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const adoptionScore = purchased.length === 0 ? 60 : Math.max(0, Math.round(((purchased.length - notAdopted.length) / purchased.length) * 100));
+
+    const goLiveDays = account.contractSignedDate && account.anticipatedGoLiveDate
+      ? Math.ceil((new Date(account.anticipatedGoLiveDate).getTime() - new Date(account.contractSignedDate).getTime()) / (1000 * 60 * 60 * 24))
+      : null;
+    const onboardingScore = goLiveDays === null ? 65 : goLiveDays <= 30 ? 100 : goLiveDays <= 60 ? 80 : 55;
+
+    const factors = [
+      { key: 'last_contact', weight: 15, score: lastContactScore },
+      { key: 'qbr_completion', weight: 15, score: qbrCompletionScore },
+      { key: 'support_load', weight: 15, score: supportLoadScore },
+      { key: 'feature_requests', weight: 10, score: featureScore },
+      { key: 'renewal_risk', weight: 15, score: renewalScore },
+      { key: 'qbr_outcome', weight: 10, score: qbrOutcomeScore },
+      { key: 'csat', weight: 10, score: csatScore },
+      { key: 'onboarding', weight: 10, score: onboardingScore },
+    ];
+    const total = factors.reduce((sum, f) => sum + ((f.score * f.weight) / 100), 0);
+    const finalScore = Math.max(0, Math.min(100, Math.round(total)));
+    return { finalScore, factors };
+  };
+
+  const recomputeAndPersistHealth = async (accountId: string, source: string, changedBy?: string) => {
+    const { finalScore } = await calculateAccountHealth(accountId);
+    await db.update(accounts).set({ health: finalScore }).where(eq(accounts.id, accountId));
+    await logHealthPoint({ accountId, health: finalScore, source, changedBy, note: `Auto health recompute from ${source}` });
+    return finalScore;
+  };
 
   function authenticatePortal(req: any, res: any, next: any) {
     const token = req.cookies.portal_session;
@@ -513,6 +586,7 @@ async function startServer() {
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
+      await recomputeAndPersistHealth(portalUser.accountId, 'ticket_created_portal', portalUser.id);
       const slaDueAt = new Date(new Date(row.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
       res.json({ ...row, accountTier: normalizedTier, slaDays, slaDueAt, slaBreached: false });
     } catch (err) {
@@ -764,7 +838,7 @@ async function startServer() {
         })
         .where(eq(supportTickets.id, ticketId))
         .returning();
-
+      await recomputeAndPersistHealth(existingTicket.accountId, 'ticket_updated', user.id);
       res.json(updated);
     } catch (err) {
       console.error("Error updating support ticket:", err);
@@ -974,6 +1048,7 @@ async function startServer() {
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
+      await recomputeAndPersistHealth(accountId, 'ticket_created', user.id);
       const slaDueAt = new Date(new Date(row.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
       res.json({ ...row, accountTier: normalizedTier, slaDays, slaDueAt, slaBreached: false });
     } catch (err) {
@@ -1322,7 +1397,7 @@ async function startServer() {
       const now = new Date();
       const filtered = results.filter((acc: any) => {
         if (tier && acc.tier !== tier) return false;
-        if (status && acc.status !== status) return false;
+        if (status && normalizeStatus(acc.status) !== normalizeStatus(status)) return false;
         if (healthLt && Number(acc.health ?? 0) >= Number(healthLt)) return false;
         if (renewWithinDays) {
           const renewal = acc.renewalDate ? new Date(acc.renewalDate) : null;
@@ -1342,6 +1417,8 @@ async function startServer() {
   app.post("/api/accounts", authenticate, isAdmin, async (req, res) => {
     const data = { ...req.body };
     data.tier = normalizeAccountTier(data.tier);
+    data.status = normalizeStatus(data.status || 'active');
+    if (!isValidAccountStatus(data.status)) return res.status(400).json({ error: `Invalid status. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(', ')}` });
     try {
       const [newAccount] = await db.insert(accounts).values({
         id: crypto.randomUUID(),
@@ -1392,7 +1469,7 @@ async function startServer() {
         ...customFields.map((f) => `Custom: ${f.fieldLabel}`),
       ];
       const sampleRow = [
-        "", "Acme Corp", "Live", "Gold", "120000", "10000",
+        "", "Acme Corp", "active", "Gold", "120000", "10000",
         "Mumbai, India", "500", "Yearly",
         "2025-01-15", "2025-01-20", "2025-02-01", "2025-03-01",
         "2026-01-31", "https://drive.google.com/sample", "John Sales",
@@ -1469,7 +1546,7 @@ async function startServer() {
 
           const accountData: any = {
             name:                    orgName,
-            status:                  row['Status']                    || 'Onboarding started',
+            status:                  normalizeStatus(row['Status'] || 'active'),
             tier:                    normalizeAccountTier(row['Category'] || 'Bronze'),
             arr:                     row['ARR']                       || '0',
             mrr:                     row['MRR']                       || '0',
@@ -1490,6 +1567,9 @@ async function startServer() {
             customData:              JSON.stringify(customData),
             churnRisk:               false,
           };
+          if (!isValidAccountStatus(accountData.status)) {
+            throw new Error(`Invalid status value "${row['Status']}"`);
+          }
 
           const primaryCsmEmail = row['Primary CSM Email'];
           if (primaryCsmEmail) {
@@ -1723,7 +1803,7 @@ async function startServer() {
       }
 
       const allowedFields = [
-        'name', 'status', 'tier', 'health', 'arr', 'mrr', 'employees',
+        'name', 'status', 'tier', 'arr', 'mrr', 'employees',
         'location', 'modulesPurchased', 'modulesNotAdopted', 'modulesNotAdoptedReason',
         'billingCycle', 'contractSignedDate', 'paymentReceivedDate',
         'subscriptionStartedOn', 'anticipatedGoLiveDate',
@@ -1738,6 +1818,12 @@ async function startServer() {
 
       if (updateData.tier !== undefined) {
         updateData.tier = normalizeAccountTier(updateData.tier);
+      }
+      if (updateData.status !== undefined) {
+        updateData.status = normalizeStatus(updateData.status);
+        if (!isValidAccountStatus(updateData.status)) {
+          return res.status(400).json({ error: `Invalid status. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(', ')}` });
+        }
       }
 
       if (updateData.customData && typeof updateData.customData !== 'string') {
@@ -1779,36 +1865,18 @@ async function startServer() {
         });
       }
 
-      if (updateData.health !== undefined && Number(updateData.health) !== Number(existingAccount.health)) {
-        await logHealthPoint({
+      const nextHealth = await recomputeAndPersistHealth(accountId, 'account_update', user?.id);
+      if (nextHealth < 40) {
+        await createTaskIfMissing({
           accountId,
-          health: Number(updateData.health),
-          source: 'manual_update',
-          changedBy: user?.id,
-          note: `Health changed from ${existingAccount.health} to ${updateData.health}`,
+          title: `Playbook: Recover ${existingAccount.name} health`,
+          description: 'Health dropped below 40. Execute escalation + adoption recovery workflow.',
+          source: 'playbook',
+          priority: 'High',
+          dueDate: new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)),
+          assignedTo: existingAccount.csmId || user?.id,
+          createdBy: user?.id,
         });
-        if (Number(updateData.health) < 40) {
-          await createTaskIfMissing({
-            accountId,
-            title: `Playbook: Recover ${existingAccount.name} health`,
-            description: 'Health dropped below 40. Execute escalation + adoption recovery workflow.',
-            source: 'playbook',
-            priority: 'High',
-            dueDate: new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)),
-            assignedTo: existingAccount.csmId || user?.id,
-            createdBy: user?.id,
-          });
-          if (existingAccount.csmId) {
-            await createNotification({
-              userId: existingAccount.csmId,
-              accountId,
-              title: 'Playbook Triggered',
-              message: `${existingAccount.name} health dropped below 40. A recovery task was created.`,
-              severity: 'critical',
-              source: 'playbook',
-            });
-          }
-        }
       }
       res.json({ success: true });
     } catch (err) {
@@ -1907,6 +1975,15 @@ async function startServer() {
     }
   });
 
+  app.get("/api/accounts/:id/health-score", authenticate, async (req, res) => {
+    try {
+      const { finalScore, factors } = await calculateAccountHealth(req.params.id);
+      res.json({ accountId: req.params.id, healthScore: finalScore, factors });
+    } catch {
+      res.status(404).json({ error: "Account not found" });
+    }
+  });
+
   app.get("/api/accounts/:id/assignments", authenticate, async (req, res) => {
     try {
       const result = await db.select({
@@ -1969,8 +2046,8 @@ async function startServer() {
       });
       res.json({ success: true });
     } catch (err) {
-      console.error("Error saving assignment:", err);
-      res.status(500).json({ error: "Failed to save assignment" });
+      console.error("Error saving customer feedback:", err);
+      res.status(500).json({ error: "Failed to save customer feedback" });
     }
   });
 
@@ -2635,16 +2712,7 @@ async function startServer() {
         createdAt: new Date(),
       }).returning();
 
-      if (Number(nps) >= 9) {
-        await db.update(accounts).set({ health: 95 }).where(eq(accounts.id, accountId));
-        await logHealthPoint({
-          accountId,
-          health: 95,
-          source: 'manual_update',
-          changedBy: user.id,
-          note: 'Promoter feedback received (NPS 9-10)',
-        });
-      }
+      await recomputeAndPersistHealth(accountId, 'feedback_update', user.id);
       res.json(row);
     } catch (err) {
       console.error("Error saving customer feedback:", err);
@@ -3647,9 +3715,67 @@ async function startServer() {
       const churnedAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) === 'churned').length;
       const activeAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) !== 'churned').length;
       const atRiskAccounts = scopedAccounts.filter((a) => normalizeStatus(a.status) === 'at risk' || Number(a.health || 0) < 60).length;
-      res.json({ totalAccounts, activeAccounts, churnedAccounts, atRiskAccounts });
+      const quarterBuckets: Record<string, number> = {};
+      scopedAccounts
+        .filter((a) => normalizeStatus(a.status) === 'churned')
+        .forEach((a) => {
+          const quarter = computeQuarter(a.createdAt || new Date());
+          quarterBuckets[quarter] = (quarterBuckets[quarter] || 0) + 1;
+        });
+      const churnTrend = Object.entries(quarterBuckets)
+        .map(([quarter, churned]) => ({ quarter, churned }))
+        .sort((a, b) => {
+          const [aq, ay] = a.quarter.split(' ');
+          const [bq, by] = b.quarter.split(' ');
+          const aYear = Number(ay), bYear = Number(by);
+          if (aYear !== bYear) return aYear - bYear;
+          return Number(aq.replace('Q', '')) - Number(bq.replace('Q', ''));
+        });
+      res.json({ totalAccounts, activeAccounts, churnedAccounts, atRiskAccounts, churnTrend });
     } catch {
       res.status(500).json({ error: "Failed to fetch dashboard counts" });
+    }
+  });
+
+  app.get("/api/admin/revenue-metrics", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const allAccounts = await db.select().from(accounts);
+      const active = allAccounts.filter((a) => normalizeStatus(a.status) !== 'churned');
+      const churned = allAccounts.filter((a) => normalizeStatus(a.status) === 'churned');
+      const startingRevenue = allAccounts.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const churnRevenue = churned.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const expansionRevenue = 0;
+      const arr = active.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const nrr = startingRevenue > 0 ? Number((((startingRevenue + expansionRevenue - churnRevenue) / startingRevenue) * 100).toFixed(2)) : 100;
+      const grr = startingRevenue > 0 ? Number((((startingRevenue - churnRevenue) / startingRevenue) * 100).toFixed(2)) : 100;
+      const acv = active.length > 0 ? Number((arr / active.length).toFixed(2)) : 0;
+      const churnRate = allAccounts.length > 0 ? Number(((churned.length / allAccounts.length) * 100).toFixed(2)) : 0;
+      res.json({ arr, nrr, grr, acv, totalAccounts: allAccounts.length, churnRate });
+    } catch {
+      res.status(500).json({ error: "Failed to fetch revenue metrics" });
+    }
+  });
+
+  app.get("/api/csm/metrics", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const assignedRows = user.role === 'admin'
+        ? await db.select({ id: accounts.id, arr: accounts.arr, status: accounts.status }).from(accounts)
+        : await db.select({ id: accounts.id, arr: accounts.arr, status: accounts.status })
+          .from(accounts)
+          .leftJoin(accountAssignments, eq(accountAssignments.accountId, accounts.id))
+          .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)));
+      const myAccounts = assignedRows.length;
+      const churned = assignedRows.filter((a) => normalizeStatus(a.status) === 'churned');
+      const active = assignedRows.filter((a) => normalizeStatus(a.status) !== 'churned');
+      const myARR = active.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const starting = assignedRows.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const churnRevenue = churned.reduce((s, a) => s + Number(a.arr || 0), 0);
+      const myNRR = starting > 0 ? Number((((starting - churnRevenue) / starting) * 100).toFixed(2)) : 100;
+      const myChurnRate = myAccounts > 0 ? Number(((churned.length / myAccounts) * 100).toFixed(2)) : 0;
+      res.json({ myARR, myAccounts, myChurnRate, myNRR });
+    } catch {
+      res.status(500).json({ error: "Failed to fetch CSM metrics" });
     }
   });
 
@@ -3761,18 +3887,7 @@ async function startServer() {
         completedDate: completedDate ? new Date(completedDate) : null,
         status, outcome, risks, nextSteps, healthBefore, healthAfter,
       }).returning();
-      if (healthAfter !== null && healthAfter !== undefined && status === 'Completed') {
-        await db.update(accounts)
-          .set({ health: Number(healthAfter) })
-          .where(eq(accounts.id, accountId));
-        await logHealthPoint({
-          accountId,
-          health: Number(healthAfter),
-          source: 'qbr_update',
-          changedBy: (req as any).user?.id,
-          note: 'Health synced from completed QBR outcome',
-        });
-      }
+      if (status === 'Completed') await recomputeAndPersistHealth(accountId, 'qbr_update', (req as any).user?.id);
       res.json(row);
     } catch (err) {
       res.status(500).json({ error: "Failed to create QBR" });
@@ -3791,18 +3906,7 @@ async function startServer() {
         scheduledDate: scheduledDate ? new Date(scheduledDate) : undefined,
       }).where(eq(qbr.id, req.params.id));
 
-      if (healthAfter !== null && healthAfter !== undefined && status === 'Completed') {
-        await db.update(accounts)
-          .set({ health: Number(healthAfter) })
-          .where(eq(accounts.id, existingQbr.accountId));
-        await logHealthPoint({
-          accountId: existingQbr.accountId,
-          health: Number(healthAfter),
-          source: 'qbr_update',
-          changedBy: (req as any).user?.id,
-          note: `Health synced from QBR update (${existingQbr.id})`,
-        });
-      }
+      if (status === 'Completed') await recomputeAndPersistHealth(existingQbr.accountId, 'qbr_update', (req as any).user?.id);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to update QBR" });
