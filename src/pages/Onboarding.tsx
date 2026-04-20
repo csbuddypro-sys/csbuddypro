@@ -66,25 +66,13 @@ export default function Onboarding() {
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/accounts');
+      const res = await fetch('/api/accounts?status=onboarding');
       const data = await res.json();
       if (!Array.isArray(data)) return;
 
-      // Filter accounts that are in onboarding-related statuses (supports legacy + custom labels)
-      const filtered = data.filter((a: any) => {
-        const normalizedStatus = String(a.status || '').toLowerCase().trim();
-        return (
-          normalizedStatus === 'onboarding' ||
-          normalizedStatus.includes('onboarding') ||
-          normalizedStatus.includes('kickoff') ||
-          normalizedStatus.includes('go-live') ||
-          normalizedStatus.includes('go live')
-        );
-      });
-
       // Fetch onboarding detail for each account
       const details = await Promise.all(
-        filtered.map(async (acc: any) => {
+        data.map(async (acc: any) => {
           try {
             const r = await fetch(`/api/accounts/${acc.id}/onboarding`);
             const detail = await r.json();
@@ -123,7 +111,7 @@ export default function Onboarding() {
 
   const fetchAccounts = async () => {
     try {
-      const res = await fetch('/api/accounts');
+      const res = await fetch('/api/accounts?status=onboarding');
       const data = await res.json();
       if (Array.isArray(data)) setAccounts(data);
     } catch (err) {

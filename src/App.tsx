@@ -9,6 +9,7 @@ import AccountDetail from './pages/AccountDetail';
 import Onboarding from './pages/Onboarding';
 import QBR from './pages/QBR';
 import ChurnRecords from './pages/ChurnRecords';
+import Offboarding from './pages/Offboarding';
 import Leaderboard from './pages/Leaderboard';
 import Goals from './pages/Goals';
 import AdminDashboard from './pages/AdminDashboard';
@@ -104,6 +105,7 @@ export default function App() {
                 <Route path="/qbr" element={<QBR />} />
                 <Route path="/pipeline" element={<Pipeline />} />
                 <Route path="/churn" element={<ChurnRecords />} />
+                <Route path="/offboarding/:accountId" element={<Offboarding />} />
                 <Route path="/goals" element={<Goals />} />
                 <Route path="/leaderboard" element={<Leaderboard />} />
                 <Route path="/tasks" element={<Tasks />} />

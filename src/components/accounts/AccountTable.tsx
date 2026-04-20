@@ -58,7 +58,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   }, []);
 
   useEffect(() => {
-    fetch('/api/currency-config')
+    fetch('/api/settings')
       .then((res) => res.json())
       .then((data) => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
       .catch(() => setCurrencyCode('USD'));

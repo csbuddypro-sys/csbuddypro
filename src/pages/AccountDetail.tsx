@@ -109,7 +109,7 @@ export default function AccountDetail() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
   useEffect(() => {
-    fetch('/api/currency-config')
+    fetch('/api/settings')
       .then((res) => res.json())
       .then((data) => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
       .catch(() => setCurrencyCode('USD'));

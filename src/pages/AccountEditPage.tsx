@@ -7,12 +7,18 @@ type FieldDef = {
   fieldType: 'text' | 'number' | 'date' | 'url' | 'textarea';
   isCustom?: boolean;
 };
-const LIFECYCLE_OPTIONS = ['onboarding', 'live', 'churned'];
+const LIFECYCLE_OPTIONS = ['onboarding', 'live', 'churned', 'closed'];
 const ONBOARDING_STAGE_OPTIONS = ['kickoff pending', 'kickoff completed', 'onboarding in progress', 'phase 1 live', 'phase 2 live'];
 const RISK_STATUS_OPTIONS = ['healthy', 'at risk', 'critical'];
 const TIER_OPTIONS = ['bronze', 'silver', 'gold', 'platinum'];
 const EXPANSION_STATUS_OPTIONS = ['no opportunity', 'identified', 'pitching', 'negotiation', 'closed won', 'closed lost'];
 const EXPANSION_TYPE_OPTIONS = ['upsell', 'cross-sell'];
+const BILLING_CYCLE_OPTIONS = [
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'half_yearly', label: 'Half-Yearly' },
+  { value: 'annually', label: 'Annually' },
+];
 
 const DEFAULT_SECTION_FIELDS: Array<{ section: string; fields: FieldDef[] }> = [
   {
@@ -191,6 +197,14 @@ export default function AccountEditPage() {
           disabled
           className={`${inputClassName} bg-zinc-100 text-zinc-500 cursor-not-allowed`}
         />
+      );
+    }
+    if (field.fieldKey === 'billingCycle') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          <option value="">none</option>
+          {BILLING_CYCLE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
       );
     }
     if (field.fieldType === 'textarea') {

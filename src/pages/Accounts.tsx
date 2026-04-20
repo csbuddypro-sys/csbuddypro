@@ -22,7 +22,7 @@ export default function Accounts() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterPreset, setFilterPreset] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('live');
   const [tierFilter, setTierFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
   const [renewalFrom, setRenewalFrom] = useState('');
@@ -31,7 +31,7 @@ export default function Accounts() {
   const [formData, setFormData] = useState({
     name: '',
     tier: 'gold',
-    status: 'onboarding',
+    status: 'live',
     onboardingStage: 'kickoff pending',
     riskStatus: 'healthy',
     expansionStatus: 'no opportunity',
@@ -57,7 +57,7 @@ export default function Accounts() {
 
   const fetchAccounts = () => {
     setLoading(true);
-    fetch('/api/accounts')
+    fetch('/api/accounts?status=live')
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) setAccountsData(data);
@@ -89,7 +89,7 @@ export default function Accounts() {
 
   useEffect(() => {
     if (filterPreset === 'all') {
-      setStatusFilter('all');
+      setStatusFilter('live');
       setTierFilter('all');
       setHealthFilter('all');
       setRenewalFrom('');
@@ -97,14 +97,14 @@ export default function Accounts() {
       return;
     }
     if (filterPreset === 'at-risk') {
-      setStatusFilter('all');
+      setStatusFilter('live');
       setTierFilter('all');
       setHealthFilter('low');
       return;
     }
     if (filterPreset === 'gold') {
       setTierFilter('gold');
-      setStatusFilter('all');
+      setStatusFilter('live');
       setHealthFilter('all');
       return;
     }
@@ -245,7 +245,7 @@ export default function Accounts() {
         setFormData({
           name: '',
           tier: 'gold',
-          status: 'onboarding',
+          status: 'live',
           onboardingStage: 'kickoff pending',
           riskStatus: 'healthy',
           expansionStatus: 'no opportunity',
@@ -525,6 +525,7 @@ export default function Accounts() {
                   <option value="onboarding">onboarding</option>
                   <option value="live">live</option>
                   <option value="churned">churned</option>
+                  <option value="closed">closed</option>
                 </select>
               </div>
               <div className="space-y-1">
@@ -616,10 +617,10 @@ export default function Accounts() {
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Billing Cycle</label>
                 <select value={formData.billingCycle} onChange={e => setFormData({ ...formData, billingCycle: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
                   <option value="">Select</option>
-                  <option>Monthly</option>
-                  <option>Quarterly</option>
-                  <option>Half Yearly</option>
-                  <option>Yearly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="half_yearly">Half-Yearly</option>
+                  <option value="annually">Annually</option>
                 </select>
               </div>
               <div className="space-y-1">

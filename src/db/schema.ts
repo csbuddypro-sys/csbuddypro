@@ -69,6 +69,7 @@ export const portalQuickLinks = pgTable("portal_quick_links", {
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  lifecycleStage: text("lifecycle_stage").default("onboarding").notNull(), // onboarding, live, churned, closed
   status: text("status").default("onboarding").notNull(), // onboarding, live, churned
   onboardingStage: text("onboarding_stage").default("kickoff pending").notNull(), // kickoff pending, kickoff completed, onboarding in progress, phase 1 live, phase 2 live
   riskStatus: text("risk_status").default("healthy").notNull(), // healthy, at risk, critical
@@ -80,7 +81,7 @@ export const accounts = pgTable("accounts", {
   mrr: decimal("mrr", { precision: 12, scale: 2 }).notNull(),
   location: text("location"),
   employees: integer("employees"),
-  billingCycle: text("billing_cycle"), // Monthly, Quarterly, Half Yearly, Yearly
+  billingCycle: text("billing_cycle"), // monthly, quarterly, half_yearly, annually
   contractSignedDate: timestamp("contract_signed_date"),
   paymentReceivedDate: timestamp("payment_received_date"),
   subscriptionStartedOn: timestamp("subscription_started_on"),
@@ -98,6 +99,8 @@ export const accounts = pgTable("accounts", {
   customData: text("custom_data").default("{}").notNull(), // JSON string for custom fields
   csmId: uuid("csm_id").references(() => users.id), // Legacy field, keeping for compatibility if needed
   churnRisk: boolean("churn_risk").default(false).notNull(),
+  churnDate: timestamp("churn_date"),
+  closedAt: timestamp("closed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -322,6 +325,36 @@ export const churnRecords = pgTable("churn_records", {
   mrrLost: decimal("mrr_lost", { precision: 12, scale: 2 }).notNull(),
   quarter: text("quarter").notNull(),
   notes: text("notes"),
+});
+
+export const offboardingRecords = pgTable("offboarding_records", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  churnDate: timestamp("churn_date").notNull(),
+  churnType: text("churn_type").notNull(), // voluntary, involuntary
+  churnReason: text("churn_reason").notNull(),
+  goalAchieved: text("goal_achieved").notNull(), // yes, partial, no
+  whatWorked: text("what_worked"),
+  whatFailed: text("what_failed"),
+  wouldReturn: boolean("would_return").default(false).notNull(),
+  rootCause: text("root_cause").notNull(), // onboarding_failure, adoption_failure, support_failure, product_gap
+  missedSignals: text("missed_signals"),
+  arrLost: decimal("arr_lost", { precision: 12, scale: 2 }).notNull(),
+  expansionLost: decimal("expansion_lost", { precision: 12, scale: 2 }).default("0").notNull(),
+  contractValue: decimal("contract_value", { precision: 12, scale: 2 }).default("0").notNull(),
+  featureGaps: text("feature_gaps"),
+  competitorName: text("competitor_name"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const settings = pgTable("settings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  currencySymbol: text("currency_symbol").default("$").notNull(),
+  currencyCode: text("currency_code").default("USD").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
 export const badges = pgTable("badges", {

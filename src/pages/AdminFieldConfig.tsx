@@ -59,7 +59,7 @@ export default function AdminFieldConfig() {
 
   useEffect(() => {
     fetchFields();
-    fetch('/api/admin/currency-config')
+    fetch('/api/settings')
       .then(res => res.json())
       .then(data => setCurrencyCode((data?.currencyCode || 'USD').toUpperCase()))
       .catch(() => setCurrencyCode('USD'));
@@ -68,7 +68,7 @@ export default function AdminFieldConfig() {
   const saveCurrency = async () => {
     setCurrencySaving(true);
     try {
-      await fetch('/api/admin/currency-config', {
+      await fetch('/api/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currencyCode }),
