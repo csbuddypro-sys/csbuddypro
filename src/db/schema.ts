@@ -15,11 +15,66 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const portalUsers = pgTable("portal_users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const supportTickets = pgTable("support_tickets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  portalUserId: uuid("portal_user_id").references(() => portalUsers.id).notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  ticketType: text("ticket_type").default("issue").notNull(), // issue, task, feature_request
+  priority: text("priority").default("Medium").notNull(),
+  status: text("status").default("To Do").notNull(), // To Do, In Progress, On Hold, Completed, Need More Information
+  assignedTo: uuid("assigned_to").references(() => users.id),
+  tags: text("tags"),
+  attachmentUrl: text("attachment_url"),
+  internalNotes: text("internal_notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const supportTicketComments = pgTable("support_ticket_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketId: uuid("ticket_id").references(() => supportTickets.id).notNull(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  authorUserId: uuid("author_user_id").references(() => users.id),
+  authorPortalUserId: uuid("author_portal_user_id").references(() => portalUsers.id),
+  authorRole: text("author_role").default("customer").notNull(), // customer, csa, admin
+  body: text("body").notNull(),
+  attachmentUrl: text("attachment_url"),
+  isInternal: boolean("is_internal").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const portalQuickLinks = pgTable("portal_quick_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  label: text("label").notNull(),
+  url: text("url").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  status: text("status").notNull(), // Live, Onboarding started, Onboarding completed, Self onboarding, Churned, Paused
-  tier: text("tier").notNull(), // Platinum, Gold, Silver, Bronze
+  status: text("status").default("onboarding").notNull(), // onboarding, live, churned
+  onboardingStage: text("onboarding_stage").default("kickoff pending").notNull(), // kickoff pending, kickoff completed, onboarding in progress, phase 1 live, phase 2 live
+  riskStatus: text("risk_status").default("healthy").notNull(), // healthy, at risk, critical
+  tier: text("tier").default("bronze").notNull(), // bronze, silver, gold, platinum
+  expansionStatus: text("expansion_status").default("no opportunity").notNull(), // no opportunity, identified, pitching, negotiation, closed won, closed lost
+  expansionType: text("expansion_type"), // upsell, cross-sell
   health: integer("health").default(100).notNull(), // 0-100
   arr: decimal("arr", { precision: 12, scale: 2 }).notNull(),
   mrr: decimal("mrr", { precision: 12, scale: 2 }).notNull(),
@@ -31,6 +86,9 @@ export const accounts = pgTable("accounts", {
   subscriptionStartedOn: timestamp("subscription_started_on"),
   anticipatedGoLiveDate: timestamp("anticipated_go_live_date"),
   renewalDate: timestamp("renewal_date").notNull(),
+  renewalStage: text("renewal_stage").default("Identified").notNull(), // Identified, In Negotiation, Verbal Commit, Renewed, Churned
+  renewalProbability: integer("renewal_probability").default(50).notNull(), // 0-100
+  forecastArr: decimal("forecast_arr", { precision: 12, scale: 2 }), // ARR expected at renewal
   agreementDocUrl: text("agreement_doc_url"),
   phSalesContact: text("ph_sales_contact"),
   modulesPurchased: text("modules_purchased"), // Comma separated or JSON
@@ -67,12 +125,65 @@ export const assignmentLogs = pgTable("assignment_logs", {
 export const accountContacts = pgTable("account_contacts", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
-  contactType: text("contact_type").notNull(), // primary, secondary, hr_management, finance
+  contactType: text("contact_type").notNull(), // decision_maker, champion, billing_contact, technical_admin, end_user_lead
+  personaId: uuid("persona_id"),
   name: text("name").notNull(),
   designation: text("designation"),
   email: text("email"),
   phone: text("phone"),
   updatedBy: uuid("updated_by").references(() => users.id).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const contactAuditLogs = pgTable("contact_audit_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  contactId: uuid("contact_id"),
+  action: text("action").notNull(), // created, updated, deleted
+  contactType: text("contact_type"),
+  name: text("name"),
+  designation: text("designation"),
+  email: text("email"),
+  phone: text("phone"),
+  changedBy: uuid("changed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const accountAuditLogs = pgTable("account_audit_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  fieldName: text("field_name").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const contactPersonas = pgTable("contact_personas", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  description: text("description"),
+  defaultPriority: text("default_priority").default("Medium").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const playbookConfig = pgTable("playbook_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountTier: text("account_tier").notNull().unique(), // Bronze, Silver, Gold, Platinum
+  taskPriority: text("task_priority").default("Medium").notNull(),
+  notificationSeverity: text("notification_severity").default("warning").notNull(),
+  slaDays: integer("sla_days").default(7).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const aiConfig = pgTable("ai_config", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: text("provider").default("openai").notNull(), // openai, gemini
+  model: text("model").default("gpt-4o-mini").notNull(),
+  apiKey: text("api_key"),
+  isActive: boolean("is_active").default(false).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -127,6 +238,78 @@ export const qbr = pgTable("qbr", {
   nextSteps: text("next_steps"),
   healthBefore: integer("health_before"),
   healthAfter: integer("health_after"),
+});
+
+export const accountHealthHistory = pgTable("account_health_history", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  health: integer("health").notNull(),
+  source: text("source").notNull(), // account_create, manual_update, qbr_update, backfill
+  note: text("note"),
+  changedBy: uuid("changed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const tasks = pgTable("tasks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  title: text("title").notNull(),
+  description: text("description"),
+  source: text("source").notNull(), // playbook, manual, renewal, qbr, interaction
+  priority: text("priority").default("Medium").notNull(), // Low, Medium, High
+  status: text("status").default("Open").notNull(), // Open, In Progress, Completed
+  dueDate: timestamp("due_date"),
+  assignedTo: uuid("assigned_to").references(() => users.id),
+  createdBy: uuid("created_by").references(() => users.id),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const notifications = pgTable("notifications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  severity: text("severity").default("info").notNull(), // info, warning, critical
+  source: text("source").notNull(), // renewal, health, qbr, interaction, playbook
+  isRead: boolean("is_read").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const customerFeedback = pgTable("customer_feedback", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id).notNull(),
+  csat: integer("csat"), // 1-5
+  nps: integer("nps"), // -100 to 100 (0-10 input)
+  feedback: text("feedback"),
+  submittedBy: uuid("submitted_by").references(() => users.id),
+  customData: text("custom_data").default("{}").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const salesHandoffs = pgTable("sales_handoffs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").references(() => accounts.id),
+  accountName: text("account_name").notNull(),
+  handoffOwnerId: uuid("handoff_owner_id").references(() => users.id),
+  dealType: text("deal_type").default("new").notNull(), // new, upsell, cross_sell
+  contractValue: decimal("contract_value", { precision: 12, scale: 2 }).default("0").notNull(),
+  notes: text("notes"),
+  customData: text("custom_data").default("{}").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const publicFormLinks = pgTable("public_form_links", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  token: text("token").notNull().unique(),
+  formType: text("form_type").notNull(), // sales-handoff, customer-feedback
+  isActive: boolean("is_active").default(true).notNull(),
+  expiresAt: timestamp("expires_at"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const churnRecords = pgTable("churn_records", {
@@ -195,6 +378,7 @@ export const accountsRelations = relations(accounts, ({ one, many }) => ({
   churnRecords: many(churnRecords),
   assignments: many(accountAssignments),
   contacts: many(accountContacts),
+  healthHistory: many(accountHealthHistory),
 }));
 
 export const accountAssignmentsRelations = relations(accountAssignments, ({ one }) => ({
