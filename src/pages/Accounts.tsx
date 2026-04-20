@@ -30,8 +30,12 @@ export default function Accounts() {
   const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
   const [formData, setFormData] = useState({
     name: '',
-    tier: 'Gold',
-    status: 'active',
+    tier: 'gold',
+    status: 'onboarding',
+    onboardingStage: 'kickoff pending',
+    riskStatus: 'healthy',
+    expansionStatus: 'no opportunity',
+    expansionType: '',
     arr: 0,
     mrr: 0,
     employees: 0,
@@ -99,7 +103,7 @@ export default function Accounts() {
       return;
     }
     if (filterPreset === 'gold') {
-      setTierFilter('Gold');
+      setTierFilter('gold');
       setStatusFilter('all');
       setHealthFilter('all');
       return;
@@ -240,8 +244,12 @@ export default function Accounts() {
         setShowAddAccount(false);
         setFormData({
           name: '',
-          tier: 'Gold',
-          status: 'active',
+          tier: 'gold',
+          status: 'onboarding',
+          onboardingStage: 'kickoff pending',
+          riskStatus: 'healthy',
+          expansionStatus: 'no opportunity',
+          expansionType: '',
           arr: 0,
           mrr: 0,
           employees: 0,
@@ -501,22 +509,40 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, tier: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 >
-                  <option value="Bronze">Bronze</option>
-                  <option value="Silver">Silver</option>
-                  <option value="Gold">Gold</option>
-                  <option value="Platinum">Platinum</option>
+                  <option value="bronze">bronze</option>
+                  <option value="silver">silver</option>
+                  <option value="gold">gold</option>
+                  <option value="platinum">platinum</option>
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Status</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Status</label>
                 <select
                   value={formData.status}
                   onChange={e => setFormData({ ...formData, status: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 >
-                  <option value="active">active</option>
-                  <option value="at risk">at risk</option>
+                  <option value="onboarding">onboarding</option>
+                  <option value="live">live</option>
                   <option value="churned">churned</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Onboarding Stage</label>
+                <select value={formData.onboardingStage} onChange={e => setFormData({ ...formData, onboardingStage: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
+                  <option value="kickoff pending">kickoff pending</option>
+                  <option value="kickoff completed">kickoff completed</option>
+                  <option value="onboarding in progress">onboarding in progress</option>
+                  <option value="phase 1 live">phase 1 live</option>
+                  <option value="phase 2 live">phase 2 live</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Risk Status</label>
+                <select value={formData.riskStatus} onChange={e => setFormData({ ...formData, riskStatus: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
+                  <option value="healthy">healthy</option>
+                  <option value="at risk">at risk</option>
+                  <option value="critical">critical</option>
                 </select>
               </div>
               <div className="space-y-1">
@@ -538,6 +564,25 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, mrr: Number(e.target.value) })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Expansion Status</label>
+                <select value={formData.expansionStatus} onChange={e => setFormData({ ...formData, expansionStatus: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
+                  <option value="no opportunity">no opportunity</option>
+                  <option value="identified">identified</option>
+                  <option value="pitching">pitching</option>
+                  <option value="negotiation">negotiation</option>
+                  <option value="closed won">closed won</option>
+                  <option value="closed lost">closed lost</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Expansion Type</label>
+                <select value={formData.expansionType} onChange={e => setFormData({ ...formData, expansionType: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
+                  <option value="">none</option>
+                  <option value="upsell">upsell</option>
+                  <option value="cross-sell">cross-sell</option>
+                </select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Renewal Date *</label>

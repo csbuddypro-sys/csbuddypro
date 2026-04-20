@@ -7,14 +7,21 @@ type FieldDef = {
   fieldType: 'text' | 'number' | 'date' | 'url' | 'textarea';
   isCustom?: boolean;
 };
-const STATUS_OPTIONS = ['active', 'at risk', 'churned'];
+const LIFECYCLE_OPTIONS = ['onboarding', 'live', 'churned'];
+const ONBOARDING_STAGE_OPTIONS = ['kickoff pending', 'kickoff completed', 'onboarding in progress', 'phase 1 live', 'phase 2 live'];
+const RISK_STATUS_OPTIONS = ['healthy', 'at risk', 'critical'];
+const TIER_OPTIONS = ['bronze', 'silver', 'gold', 'platinum'];
+const EXPANSION_STATUS_OPTIONS = ['no opportunity', 'identified', 'pitching', 'negotiation', 'closed won', 'closed lost'];
+const EXPANSION_TYPE_OPTIONS = ['upsell', 'cross-sell'];
 
 const DEFAULT_SECTION_FIELDS: Array<{ section: string; fields: FieldDef[] }> = [
   {
     section: 'Basic Info',
     fields: [
       { fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
-      { fieldKey: 'status', fieldLabel: 'Status', fieldType: 'text' },
+      { fieldKey: 'status', fieldLabel: 'Customer Status', fieldType: 'text' },
+      { fieldKey: 'onboardingStage', fieldLabel: 'Onboarding Stage', fieldType: 'text' },
+      { fieldKey: 'riskStatus', fieldLabel: 'Risk Status', fieldType: 'text' },
       { fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
       { fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
       { fieldKey: 'location', fieldLabel: 'Location', fieldType: 'text' },
@@ -52,6 +59,8 @@ const DEFAULT_SECTION_FIELDS: Array<{ section: string; fields: FieldDef[] }> = [
     fields: [
       { fieldKey: 'agreementDocUrl', fieldLabel: 'Agreement URL', fieldType: 'url' },
       { fieldKey: 'phSalesContact', fieldLabel: 'PH Sales Contact', fieldType: 'text' },
+      { fieldKey: 'expansionStatus', fieldLabel: 'Expansion Status', fieldType: 'text' },
+      { fieldKey: 'expansionType', fieldLabel: 'Expansion Type', fieldType: 'text' },
       { fieldKey: 'notes', fieldLabel: 'Notes', fieldType: 'textarea' },
     ],
   },
@@ -134,7 +143,43 @@ export default function AccountEditPage() {
     if (field.fieldKey === 'status') {
       return (
         <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
-          {STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
+          {LIFECYCLE_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'onboardingStage') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          {ONBOARDING_STAGE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'riskStatus') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          {RISK_STATUS_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'tier') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          {TIER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'expansionStatus') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          {EXPANSION_STATUS_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      );
+    }
+    if (field.fieldKey === 'expansionType') {
+      return (
+        <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
+          <option value="">none</option>
+          {EXPANSION_TYPE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
       );
     }

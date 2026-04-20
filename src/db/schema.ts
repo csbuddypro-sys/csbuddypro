@@ -69,8 +69,12 @@ export const portalQuickLinks = pgTable("portal_quick_links", {
 export const accounts = pgTable("accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  status: text("status").notNull(), // Live, Onboarding started, Onboarding completed, Self onboarding, Churned, Paused
-  tier: text("tier").notNull(), // Platinum, Gold, Silver, Bronze
+  status: text("status").default("onboarding").notNull(), // onboarding, live, churned
+  onboardingStage: text("onboarding_stage").default("kickoff pending").notNull(), // kickoff pending, kickoff completed, onboarding in progress, phase 1 live, phase 2 live
+  riskStatus: text("risk_status").default("healthy").notNull(), // healthy, at risk, critical
+  tier: text("tier").default("bronze").notNull(), // bronze, silver, gold, platinum
+  expansionStatus: text("expansion_status").default("no opportunity").notNull(), // no opportunity, identified, pitching, negotiation, closed won, closed lost
+  expansionType: text("expansion_type"), // upsell, cross-sell
   health: integer("health").default(100).notNull(), // 0-100
   arr: decimal("arr", { precision: 12, scale: 2 }).notNull(),
   mrr: decimal("mrr", { precision: 12, scale: 2 }).notNull(),
