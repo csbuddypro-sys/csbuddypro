@@ -79,6 +79,7 @@ export default function SalesHandoffForm() {
           <input type="text" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
           <input type="number" value={form.employees} onChange={(e) => setForm({ ...form, employees: Number(e.target.value) })} placeholder="Total Employees" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         </div>
+        <label className="text-xs font-semibold text-zinc-500 uppercase">Billing Cycle</label>
         <select value={form.billingCycle} onChange={(e) => setForm({ ...form, billingCycle: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg">
           <option value="">Billing Cycle</option>
           <option>Monthly</option>
@@ -87,16 +88,16 @@ export default function SalesHandoffForm() {
           <option>Yearly</option>
         </select>
         <div className="grid grid-cols-2 gap-3">
-          <input type="date" value={form.contractSignedDate} onChange={(e) => setForm({ ...form, contractSignedDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <input type="date" value={form.paymentReceivedDate} onChange={(e) => setForm({ ...form, paymentReceivedDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">Contract Signed Date</label><input type="date" value={form.contractSignedDate} onChange={(e) => setForm({ ...form, contractSignedDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">Payment Received Date</label><input type="date" value={form.paymentReceivedDate} onChange={(e) => setForm({ ...form, paymentReceivedDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <input type="date" value={form.subscriptionStartedOn} onChange={(e) => setForm({ ...form, subscriptionStartedOn: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <input type="date" value={form.anticipatedGoLiveDate} onChange={(e) => setForm({ ...form, anticipatedGoLiveDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">Subscription Started On</label><input type="date" value={form.subscriptionStartedOn} onChange={(e) => setForm({ ...form, subscriptionStartedOn: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">Anticipated Go Live Date</label><input type="date" value={form.anticipatedGoLiveDate} onChange={(e) => setForm({ ...form, anticipatedGoLiveDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
         </div>
-        <input type="date" value={form.renewalDate} onChange={(e) => setForm({ ...form, renewalDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+        <div><label className="text-xs font-semibold text-zinc-500 uppercase">Renewal Date</label><input type="date" value={form.renewalDate} onChange={(e) => setForm({ ...form, renewalDate: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
         <input value={form.agreementDocUrl} onChange={(e) => setForm({ ...form, agreementDocUrl: e.target.value })} placeholder="Agreement Doc URL" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-        <input value={form.phSalesContact} onChange={(e) => setForm({ ...form, phSalesContact: e.target.value })} placeholder="PH Sales Contact" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+        <input value={form.phSalesContact} onChange={(e) => setForm({ ...form, phSalesContact: e.target.value })} placeholder="Sales Contact" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         <input value={form.modulesPurchased} onChange={(e) => setForm({ ...form, modulesPurchased: e.target.value })} placeholder="Modules Purchased" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         <input value={form.modulesNotAdopted} onChange={(e) => setForm({ ...form, modulesNotAdopted: e.target.value })} placeholder="Modules Not Adopted" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
         <input value={form.modulesNotAdoptedReason} onChange={(e) => setForm({ ...form, modulesNotAdoptedReason: e.target.value })} placeholder="Modules Not Adopted Reason" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />

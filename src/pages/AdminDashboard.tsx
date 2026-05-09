@@ -63,6 +63,7 @@ export default function AdminDashboard() {
         <MetricCard title="Total ARR"      value={String(stats.totalArr)}      trend="up" icon={DollarSign} color="primary" />
         <MetricCard title="Avg Health"     value={String(stats.avgHealth)}     trend="up" icon={Heart} color="rose" />
         <MetricCard title="Total CSMs"     value={String(stats.totalCsms)}     trend="up" icon={Activity} color="primary" />
+        <MetricCard title="Open Tickets"   value={String(stats.ticketMetrics?.open ?? 0)} trend="up" icon={AlertTriangle} color="rose" />
       </div>
 
       {/* ── Retention & Revenue Metrics ────────────────────── */}

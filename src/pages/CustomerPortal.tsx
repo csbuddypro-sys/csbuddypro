@@ -19,6 +19,7 @@ export default function CustomerPortal() {
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [ticketFeedback, setTicketFeedback] = useState({ feedback: '', csat: 5, nps: 8 });
 
   const load = async () => {
     const res = await fetch('/api/portal/me');
@@ -118,6 +119,16 @@ export default function CustomerPortal() {
     setCommentAttachment('');
     await openTicketModal(selectedTicket.id);
   };
+  const submitTicketFeedback = async () => {
+    if (!selectedTicket) return;
+    const res = await fetch('/api/portal/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketId: selectedTicket.id, ...ticketFeedback }),
+    });
+    if (!res.ok) return setError('Failed to submit feedback');
+    setTicketFeedback({ feedback: '', csat: 5, nps: 8 });
+  };
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -179,6 +190,13 @@ export default function CustomerPortal() {
           <p className="text-sm text-zinc-700">Name: {data?.account?.name}</p>
           <p className="text-sm text-zinc-700">Renewal: {data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p>
           <p className="text-sm text-zinc-700">Status: {data?.account?.status}</p>
+        </div>
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+          <h2 className="font-bold mb-2">Help & FAQ</h2>
+          <div className="space-y-2">
+            {(data?.faqs || []).map((f: any) => <details key={f.id} className="border border-zinc-200 rounded p-2"><summary className="font-medium cursor-pointer">{f.question}</summary><p className="text-sm text-zinc-600 mt-2">{f.answer}</p></details>)}
+            {(data?.faqs || []).length === 0 && <p className="text-sm text-zinc-500">No FAQs available.</p>}
+          </div>
         </div>
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
@@ -243,6 +261,14 @@ export default function CustomerPortal() {
               <p><span className="font-semibold">Priority:</span> {selectedTicket.priority}</p>
               <p><span className="font-semibold">Created:</span> {new Date(selectedTicket.createdAt).toLocaleString()}</p>
               <p><span className="font-semibold">Updated:</span> {new Date(selectedTicket.updatedAt).toLocaleString()}</p>
+              <hr className="my-2" />
+              <p className="font-semibold">Ticket Feedback</p>
+              <textarea value={ticketFeedback.feedback} onChange={(e) => setTicketFeedback({ ...ticketFeedback, feedback: e.target.value })} placeholder="Share your feedback" className="w-full px-2 py-1 border border-zinc-200 rounded" />
+              <div className="grid grid-cols-2 gap-2">
+                <input type="number" min={1} max={5} value={ticketFeedback.csat} onChange={(e) => setTicketFeedback({ ...ticketFeedback, csat: Number(e.target.value) })} className="w-full px-2 py-1 border border-zinc-200 rounded" />
+                <input type="number" min={0} max={10} value={ticketFeedback.nps} onChange={(e) => setTicketFeedback({ ...ticketFeedback, nps: Number(e.target.value) })} className="w-full px-2 py-1 border border-zinc-200 rounded" />
+              </div>
+              <button onClick={submitTicketFeedback} className="w-full px-2 py-1.5 bg-primary text-white rounded">Submit Feedback</button>
             </div>
           </div>
         </div>

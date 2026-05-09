@@ -190,6 +190,14 @@ export default function Dashboard() {
   icon={Activity}
   color="primary"
 />
+        <MetricCard 
+          title="Open Tickets" 
+          value={String(stats.ticketMetrics?.open ?? 0)} 
+          change="+0%" 
+          trend="up" 
+          icon={Bell} 
+          color="blue"
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

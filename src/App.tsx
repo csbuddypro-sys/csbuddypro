@@ -25,7 +25,6 @@ import AccountEditPage from './pages/AccountEditPage';
 import ContactDetailPage from './pages/ContactDetailPage';
 import ContactEditPage from './pages/ContactEditPage';
 import ContactCreatePage from './pages/ContactCreatePage';
-import CustomerFeedbackForm from './pages/CustomerFeedbackForm';
 import SalesHandoffForm from './pages/SalesHandoffForm';
 import PublicForm from './pages/PublicForm';
 import PersonaSetup from './pages/PersonaSetup';
@@ -36,6 +35,7 @@ import Tickets from './pages/Tickets';
 import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
+import KnowledgeBase from './pages/KnowledgeBase';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -99,8 +99,8 @@ export default function App() {
                 <Route path="/contacts/:id/edit" element={<ContactEditPage />} />
                 <Route path="/settings/personas" element={<PersonaSetup />} />
                 <Route path="/settings/playbooks" element={<PlaybookSetup />} />
-                <Route path="/forms/customer-feedback" element={<CustomerFeedbackForm />} />
                 <Route path="/forms/sales-handoff" element={<SalesHandoffForm />} />
+                <Route path="/knowledge-base" element={<KnowledgeBase />} />
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/qbr" element={<QBR />} />
                 <Route path="/pipeline" element={<Pipeline />} />
