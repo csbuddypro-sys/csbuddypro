@@ -59,10 +59,11 @@ export default function AdminDashboard() {
 
       {/* Top KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <MetricCard title="Total Accounts" value={stats.totalAccounts.toString()} change={0} trend="up" icon={Users} color="blue" />
-        <MetricCard title="Total ARR"      value={stats.totalArr}                  change={0} trend="up" icon={DollarSign} color="primary" />
-        <MetricCard title="Avg Health"     value={stats.avgHealth.toString()}       change={0} trend="up" icon={Heart} color="rose" />
-        <MetricCard title="Total CSMs"     value={stats.totalCsms.toString()}       change={0} trend="up" icon={Activity} color="primary" />
+        <MetricCard title="Total Accounts" value={String(stats.totalAccounts)} trend="up" icon={Users} color="blue" />
+        <MetricCard title="Total ARR"      value={String(stats.totalArr)}      trend="up" icon={DollarSign} color="primary" />
+        <MetricCard title="Avg Health"     value={String(stats.avgHealth)}     trend="up" icon={Heart} color="rose" />
+        <MetricCard title="Total CSMs"     value={String(stats.totalCsms)}     trend="up" icon={Activity} color="primary" />
+        <MetricCard title="Open Tickets"   value={String(stats.ticketMetrics?.open ?? 0)} trend="up" icon={AlertTriangle} color="rose" />
       </div>
 
       {/* ── Retention & Revenue Metrics ────────────────────── */}
