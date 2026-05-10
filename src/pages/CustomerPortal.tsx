@@ -129,6 +129,16 @@ export default function CustomerPortal() {
     if (!res.ok) return setError('Failed to submit feedback');
     setTicketFeedback({ feedback: '', csat: 5, nps: 8 });
   };
+  const submitQuarterlyFeedback = async () => {
+    const res = await fetch('/api/portal/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ticketFeedback, source: 'portal_quarterly' }),
+    });
+    if (!res.ok) return setError('Failed to submit quarterly feedback');
+    setTicketFeedback({ feedback: '', csat: 5, nps: 8 });
+    load();
+  };
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -191,6 +201,17 @@ export default function CustomerPortal() {
           <p className="text-sm text-zinc-700">Renewal: {data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p>
           <p className="text-sm text-zinc-700">Status: {data?.account?.status}</p>
         </div>
+        {data?.quarterlyFeedbackDue && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2">
+            <h2 className="font-bold">Quarterly Feedback (Required This Quarter)</h2>
+            <textarea value={ticketFeedback.feedback} onChange={(e) => setTicketFeedback({ ...ticketFeedback, feedback: e.target.value })} placeholder="Share this quarter’s feedback" className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="number" min={1} max={5} value={ticketFeedback.csat} onChange={(e) => setTicketFeedback({ ...ticketFeedback, csat: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+              <input type="number" min={0} max={10} value={ticketFeedback.nps} onChange={(e) => setTicketFeedback({ ...ticketFeedback, nps: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+            </div>
+            <button onClick={submitQuarterlyFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Quarterly Feedback</button>
+          </div>
+        )}
         <div className="bg-white border border-zinc-200 rounded-2xl p-5">
           <h2 className="font-bold mb-2">Help & FAQ</h2>
           <div className="space-y-2">

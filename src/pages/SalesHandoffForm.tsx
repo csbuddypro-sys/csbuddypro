@@ -72,12 +72,12 @@ export default function SalesHandoffForm() {
           <option>Upsell / Cross-sell Opportunity</option>
         </select>
         <div className="grid grid-cols-2 gap-3">
-          <input type="number" value={form.arr} onChange={(e) => setForm({ ...form, arr: Number(e.target.value) })} placeholder="ARR" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <input type="number" value={form.mrr} onChange={(e) => setForm({ ...form, mrr: Number(e.target.value) })} placeholder="MRR" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">ARR</label><input type="number" value={form.arr} onChange={(e) => setForm({ ...form, arr: Number(e.target.value) })} placeholder="ARR" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">MRR</label><input type="number" value={form.mrr} onChange={(e) => setForm({ ...form, mrr: Number(e.target.value) })} placeholder="MRR" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <input type="text" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <input type="number" value={form.employees} onChange={(e) => setForm({ ...form, employees: Number(e.target.value) })} placeholder="Total Employees" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+          <div><label className="text-xs font-semibold text-zinc-500 uppercase">Total Employees</label><input type="number" value={form.employees} onChange={(e) => setForm({ ...form, employees: Number(e.target.value) })} placeholder="Total Employees" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" /></div>
         </div>
         <label className="text-xs font-semibold text-zinc-500 uppercase">Billing Cycle</label>
         <select value={form.billingCycle} onChange={(e) => setForm({ ...form, billingCycle: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg">

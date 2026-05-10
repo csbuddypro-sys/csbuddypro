@@ -47,7 +47,7 @@ export default function AdminFieldConfig() {
         if (Array.isArray(data)) {
           setFields(data.map((f: any) => ({
             ...f,
-            section: ['accounts', 'contacts', 'form_sales_handoff', 'form_customer_feedback'].includes(f.section)
+            section: ['accounts', 'contacts', 'form_sales_handoff'].includes(f.section)
               ? f.section
               : 'accounts',
           })));
@@ -188,7 +188,6 @@ export default function AdminFieldConfig() {
     { id: 'accounts', label: 'Accounts', color: 'border-primary', bg: 'bg-primary/5', dot: 'bg-primary' },
     { id: 'contacts', label: 'Contacts', color: 'border-blue-500', bg: 'bg-blue-50', dot: 'bg-blue-500' },
     { id: 'form_sales_handoff', label: 'Sales Handoff Form', color: 'border-emerald-500', bg: 'bg-emerald-50', dot: 'bg-emerald-500' },
-    { id: 'form_customer_feedback', label: 'Customer Feedback Form', color: 'border-violet-500', bg: 'bg-violet-50', dot: 'bg-violet-500' },
   ];
 
   if (loading) {
@@ -499,7 +498,6 @@ export default function AdminFieldConfig() {
                   <option value="accounts">Accounts</option>
                   <option value="contacts">Contacts</option>
                   <option value="form_sales_handoff">Sales Handoff Form</option>
-                  <option value="form_customer_feedback">Customer Feedback Form</option>
                 </select>
               </div>
 
