@@ -1,6 +1,6 @@
 import { db } from '../db';
-import { accounts, healthConfig, qbr } from '../db/schema';
-import { eq, and, gte, lte, sql } from 'drizzle-orm';
+import { accounts, qbr, supportTickets, customerFeedback, interactions } from '../db/schema';
+import { eq, and, gte, desc } from 'drizzle-orm';
 import { subDays } from 'date-fns';
 
 export interface HealthFactorConfig {
@@ -45,14 +45,31 @@ export async function recalculateHealthScores(config: HealthFactorConfig[]) {
           return Math.min(100, Math.round((modulesList.length / totalPossibleModules) * 100));
         }
         case 'last_login': {
-          // Simulated: In a real app, we'd check a login_logs table.
-          // For now, we'll use a random high score to represent "active"
-          return 85; 
+          const [lastInteraction] = await db.select({ createdAt: interactions.createdAt })
+            .from(interactions)
+            .where(eq(interactions.accountId, account.id))
+            .orderBy(desc(interactions.createdAt))
+            .limit(1);
+          if (!lastInteraction?.createdAt) return 40;
+          const days = Math.ceil((new Date().getTime() - new Date(lastInteraction.createdAt).getTime()) / (1000 * 60 * 60 * 24));
+          if (days <= 7) return 100;
+          if (days <= 30) return 85;
+          if (days <= 60) return 65;
+          return 40;
         }
         case 'support_volume': {
-          // Simulated: In a real app, we'd check a support_tickets table.
-          // Lower volume = higher score.
-          return account.tier === 'Platinum' ? 95 : 75;
+          const thirtyDaysAgo = subDays(new Date(), 30);
+          const ticketRows = await db.select()
+            .from(supportTickets)
+            .where(and(
+              eq(supportTickets.accountId, account.id),
+              gte(supportTickets.createdAt, thirtyDaysAgo),
+            ));
+          const openCount = ticketRows.filter(t => !['Resolved', 'Closed'].includes(String(t.status))).length;
+          if (openCount === 0) return 100;
+          if (openCount <= 2) return 85;
+          if (openCount <= 5) return 65;
+          return 35;
         }
         case 'renewal_proximity': {
           const now = new Date();
@@ -66,8 +83,17 @@ export async function recalculateHealthScores(config: HealthFactorConfig[]) {
           return 30;
         }
         case 'nps_sentiment': {
-          // Simulated: In a real app, we'd check an nps_responses table.
-          return 80;
+          const [latestFeedback] = await db.select({ nps: customerFeedback.nps })
+            .from(customerFeedback)
+            .where(eq(customerFeedback.accountId, account.id))
+            .orderBy(desc(customerFeedback.createdAt))
+            .limit(1);
+          if (latestFeedback?.nps === null || latestFeedback?.nps === undefined) return 65;
+          const nps = Number(latestFeedback.nps);
+          if (nps >= 9) return 100;
+          if (nps >= 7) return 80;
+          if (nps >= 5) return 55;
+          return 30;
         }
         default:
           return 70;
