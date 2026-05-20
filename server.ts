@@ -1650,6 +1650,424 @@ async function startServer() {
   });
 
   app.post("/api/accounts", authenticate, isAdmin, async (req, res) => {
+    const data = { ...req.body };
+    data.tier = normalizeAccountTier(data.tier);
+    data.lifecycleStage = normalizeLifecycleStatus(data.lifecycleStage || data.status || "onboarding");
+    data.status = data.lifecycleStage;
+    data.onboardingStage = normalizeStatus(data.onboardingStage || "kickoff pending");
+    data.riskStatus = normalizeStatus(data.riskStatus || (data.lifecycleStage === "churned" ? "critical" : "healthy"));
+    data.expansionStatus = normalizeStatus(data.expansionStatus || "no opportunity");
+    data.expansionType = data.expansionType ? normalizeStatus(data.expansionType) : null;
+    data.billingCycle = normalizeBillingCycle(data.billingCycle);
+
+    if (!isValidAccountStatus(data.lifecycleStage)) return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(", ")}` });
+    if (!ALLOWED_ONBOARDING_STAGES.includes(data.onboardingStage)) return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${ALLOWED_ONBOARDING_STAGES.join(", ")}` });
+    if (!ALLOWED_RISK_STATUSES.includes(data.riskStatus)) return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${ALLOWED_RISK_STATUSES.join(", ")}` });
+    if (!ALLOWED_EXPANSION_STATUSES.includes(data.expansionStatus)) return res.status(400).json({ error: `Invalid expansionStatus. Allowed: ${ALLOWED_EXPANSION_STATUSES.join(", ")}` });
+    if (data.expansionType && !ALLOWED_EXPANSION_TYPES.includes(data.expansionType)) return res.status(400).json({ error: `Invalid expansionType. Allowed: ${ALLOWED_EXPANSION_TYPES.join(", ")}` });
+    if (data.billingCycle && !ALLOWED_BILLING_CYCLES.includes(data.billingCycle)) return res.status(400).json({ error: `Invalid billingCycle. Allowed: ${ALLOWED_BILLING_CYCLES.join(", ")}` });
+
+    try {
+      const user = (req as any).user;
+      const { body, attachmentUrl, isInternal } = req.body || {};
+      if (!String(body || '').trim()) return res.status(400).json({ error: "Comment body is required" });
+      const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, req.params.id)).limit(1);
+      if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+      if (user.role !== 'admin') {
+        const canAccess = await db.select({ id: accountAssignments.id }).from(accountAssignments).where(and(
+          eq(accountAssignments.accountId, ticket.accountId),
+          eq(accountAssignments.csmId, user.id),
+          eq(accountAssignments.isActive, true),
+        )).limit(1);
+        if (canAccess.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+      const authorRole = user.role === 'admin' ? 'admin' : 'csa';
+      const [saved] = await db.insert(supportTicketComments).values({
+        id: crypto.randomUUID(),
+        ticketId: ticket.id,
+        accountId: ticket.accountId,
+        authorUserId: user.id,
+        authorRole,
+        body: String(body).trim(),
+        attachmentUrl: attachmentUrl || null,
+        isInternal: Boolean(isInternal),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      await logHealthPoint({
+        accountId: newAccount.id,
+        health: Number(newAccount.health ?? 100),
+        source: "account_create",
+        changedBy: (req as any).user?.id,
+        note: "Initial health baseline",
+      });
+      return res.json(newAccount);
+    } catch (err) {
+      console.error("Error creating account:", err);
+      return res.status(500).json({ error: "Failed to create account" });
+    }
+  });
+
+  app.patch("/api/support-tickets/:ticketId/comments/:commentId", authenticate, async (req, res) => {
+    try {
+      const customFields = await db.select({
+        fieldKey: fieldConfig.fieldKey,
+        fieldLabel: fieldConfig.fieldLabel,
+      })
+      .from(fieldConfig)
+      .where(and(
+        eq(fieldConfig.isActive, true),
+        eq(fieldConfig.isCustom, true),
+        eq(fieldConfig.section, 'accounts')
+      ))
+      .orderBy(fieldConfig.sortOrder);
+
+      const headers = [
+        "ID (Optional for update)",
+        "Organization Name", "Status", "Category", "ARR", "MRR",
+        "Location", "Total Employees", "Billing Cycle",
+        "Contract Signed Date", "Payment Received Date",
+        "Subscription Started On", "Anticipated Go Live Date",
+        "Subscription Renewal On", "Agreement Doc URL", "PH Sales Contact",
+        "Modules Purchased", "Modules Not Adopted", "Modules Not Adopted Reason", "Notes",
+        "Primary CSM Email", "Secondary CSM Email", "Payroll CSM Email",
+        "Decision Maker Name", "Decision Maker Email", "Decision Maker Phone", "Decision Maker Designation",
+        "Champion Name", "Champion Email", "Champion Phone", "Champion Designation",
+        "Billing Contact Name", "Billing Contact Email", "Billing Contact Phone", "Billing Contact Designation",
+        "Technical Admin Name", "Technical Admin Email", "Technical Admin Phone", "Technical Admin Designation",
+        ...customFields.map((f) => `Custom: ${f.fieldLabel}`),
+      ];
+      const sampleRow = [
+        "", "Acme Corp", "active", "Gold", "120000", "10000",
+        "Mumbai, India", "500", "Yearly",
+        "2025-01-15", "2025-01-20", "2025-02-01", "2025-03-01",
+        "2026-01-31", "https://drive.google.com/sample", "John Sales",
+        "Payroll,Attendance,Leave", "Leave", "Training pending", "Key account",
+        "csm@yourcompany.com", "", "",
+        "Raj Kumar", "raj@acme.com", "+91-9999999999", "VP Operations",
+        "Asha Shah", "asha@acme.com", "+91-9888888888", "Program Manager",
+        "Nina Dsouza", "nina@acme.com", "+91-9777777777", "Controller",
+        "Dev Menon", "dev@acme.com", "+91-9666666666", "IT Administrator",
+        ...customFields.map(() => ""),
+      ];
+      const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename=accounts_template.csv');
+      res.send(csvContent);
+    } catch (err) {
+      console.error("Error updating comment:", err);
+      res.status(500).json({ error: "Failed to update comment" });
+    }
+  });
+
+  app.post("/api/accounts/bulk-upload", authenticate, isAdmin, async (req, res) => {
+    const { data } = req.body;
+    const allUsers = await db.select().from(users);
+    const customFields = await db.select({
+      fieldKey: fieldConfig.fieldKey,
+      fieldLabel: fieldConfig.fieldLabel,
+    })
+    .from(fieldConfig)
+    .where(and(
+      eq(fieldConfig.isActive, true),
+      eq(fieldConfig.isCustom, true),
+      eq(fieldConfig.section, 'accounts')
+    ));
+    const results = { created: 0, updated: 0, errors: [] as string[], failedRows: [] as any[] };
+    const isValidUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    const parseDateOrNull = (raw: any, fieldLabel: string) => {
+      if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+
+      // Support Excel serial dates (e.g. 45291)
+      if (/^\d+(\.\d+)?$/.test(String(raw).trim())) {
+        const serial = Number(raw);
+        if (Number.isFinite(serial) && serial > 0) {
+          const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+          const asDate = new Date(excelEpoch.getTime() + Math.round(serial) * 24 * 60 * 60 * 1000);
+          if (!Number.isNaN(asDate.getTime())) return asDate;
+        }
+      }
+
+      const parsed = new Date(raw);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new Error(`Invalid date in "${fieldLabel}": "${raw}"`);
+      }
+      return parsed;
+    };
+
+      res.json({
+        accounts: accountRows,
+        portalUsers: portalRows.filter(u => u.isActive),
+        assignees: await db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(or(eq(users.role, 'admin'), eq(users.role, 'csm'))).orderBy(users.name),
+      });
+    } catch (err) {
+      console.error("Error fetching support ticket options:", err);
+      res.status(500).json({ error: "Failed to fetch support ticket options" });
+    }
+  });
+
+  app.post("/api/support-tickets", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, portalUserId, title, description, ticketType, priority, status, assignedTo, tags, attachmentUrl, internalNotes } = req.body || {};
+      if (!accountId || !portalUserId || !title) {
+        return res.status(400).json({ error: "accountId, portalUserId, and title are required" });
+      }
+
+          const customData: Record<string, any> = {};
+          for (const f of customFields) {
+            const column = `Custom: ${f.fieldLabel}`;
+            const raw = row[column];
+            if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+              customData[f.fieldKey] = raw;
+            }
+          }
+
+          const normalizedLifecycle = normalizeLifecycleStatus(row['Status'] || 'onboarding');
+          const legacyStatus = normalizeStatus(row['Status'] || '');
+          const accountData: any = {
+            name:                    orgName,
+            lifecycleStage:          normalizedLifecycle,
+            status:                  normalizedLifecycle,
+            onboardingStage:         normalizeStatus(row['Onboarding Stage'] || (normalizedLifecycle === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
+            riskStatus:              legacyStatus === 'at risk' ? 'at risk' : (normalizedLifecycle === 'churned' ? 'critical' : 'healthy'),
+            tier:                    normalizeAccountTier(row['Category'] || 'Bronze'),
+            expansionStatus:         normalizeStatus(row['Expansion Status'] || 'no opportunity'),
+            expansionType:           row['Expansion Type'] ? normalizeStatus(row['Expansion Type']) : null,
+            arr:                     row['ARR']                       || '0',
+            mrr:                     row['MRR']                       || '0',
+            location:                row['Location']                  || null,
+            employees:               row['Total Employees']           ? Number(row['Total Employees']) : null,
+            billingCycle:            normalizeBillingCycle(row['Billing Cycle']),
+            contractSignedDate:      parseDateOrNull(row['Contract Signed Date'], 'Contract Signed Date'),
+            paymentReceivedDate:     parseDateOrNull(row['Payment Received Date'], 'Payment Received Date'),
+            subscriptionStartedOn:   parseDateOrNull(row['Subscription Started On'], 'Subscription Started On'),
+            anticipatedGoLiveDate:   parseDateOrNull(row['Anticipated Go Live Date'], 'Anticipated Go Live Date'),
+            renewalDate:             parseDateOrNull(row['Subscription Renewal On'], 'Subscription Renewal On') || new Date(Date.now() + 365*24*60*60*1000),
+            agreementDocUrl:         row['Agreement Doc URL']         || null,
+            phSalesContact:          row['PH Sales Contact']          || null,
+            modulesPurchased:        row['Modules Purchased']         || null,
+            modulesNotAdopted:       row['Modules Not Adopted']       || null,
+            modulesNotAdoptedReason: row['Modules Not Adopted Reason']|| null,
+            notes:                   row['Notes']                     || null,
+            customData:              JSON.stringify(customData),
+            churnRisk:               false,
+          };
+          if (!isValidAccountStatus(accountData.status)) {
+            throw new Error(`Invalid status value "${row['Status']}"`);
+          }
+          if (accountData.billingCycle && !ALLOWED_BILLING_CYCLES.includes(accountData.billingCycle)) throw new Error(`Invalid billing cycle "${row['Billing Cycle']}"`);
+          if (!ALLOWED_ONBOARDING_STAGES.includes(accountData.onboardingStage)) throw new Error(`Invalid onboarding stage "${row['Onboarding Stage']}"`);
+          if (!ALLOWED_RISK_STATUSES.includes(accountData.riskStatus)) throw new Error(`Invalid risk status "${accountData.riskStatus}"`);
+          if (!ALLOWED_EXPANSION_STATUSES.includes(accountData.expansionStatus)) throw new Error(`Invalid expansion status "${row['Expansion Status']}"`);
+          if (accountData.expansionType && !ALLOWED_EXPANSION_TYPES.includes(accountData.expansionType)) throw new Error(`Invalid expansion type "${row['Expansion Type']}"`);
+
+      const [portalUser] = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
+        .from(portalUsers)
+        .where(eq(portalUsers.id, portalUserId))
+        .limit(1);
+      if (!portalUser) return res.status(400).json({ error: "Invalid portal user" });
+      if (portalUser.accountId !== accountId) {
+        return res.status(400).json({ error: "Portal user does not belong to selected account" });
+      }
+
+      const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      const normalizedTier = normalizeAccountTier(account?.tier);
+      const slaDays = await getSlaDaysForTier(normalizedTier);
+      const duplicate = await db.select({ id: supportTickets.id }).from(supportTickets).where(and(
+        eq(supportTickets.accountId, accountId),
+        eq(supportTickets.title, String(title).trim()),
+      )).limit(1);
+      if (duplicate.length > 0) return res.status(409).json({ error: "Duplicate ticket title for this customer" });
+
+          if (existingId) {
+            if (!isValidUuid(String(existingId))) {
+              throw new Error(`Invalid ID (Optional for update) UUID: "${existingId}"`);
+            }
+            await db.update(accounts).set(accountData).where(eq(accounts.id, existingId));
+            accountId = existingId;
+            results.updated++;
+          } else {
+            const [allowed] = await db.select({ id: accountAssignments.id }).from(accountAssignments).where(and(
+              eq(accountAssignments.accountId, req.params.id),
+              eq(accountAssignments.csmId, taskAssignedTo),
+              eq(accountAssignments.isActive, true)
+            )).limit(1);
+            if (allowed) assigneeId = taskAssignedTo;
+          }
+        }
+
+        await db.insert(tasks).values({
+          id: crypto.randomUUID(),
+          accountId: req.params.id,
+          title: `Follow-up: ${String(nextAction).slice(0, 120)}`,
+          description: `Auto-created from interaction note: ${summary}`,
+          source: 'interaction',
+          priority: 'Medium',
+          status: 'Open',
+          dueDate: new Date(nextActionDate),
+          assignedTo: assigneeId,
+          createdBy: user.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
+
+          const contactDefs = [
+            { prefix: 'Decision Maker', type: 'decision_maker' },
+            { prefix: 'Champion', type: 'champion' },
+            { prefix: 'Billing Contact', type: 'billing_contact' },
+            { prefix: 'Technical Admin', type: 'technical_admin' },
+          ];
+          for (const { prefix, type } of contactDefs) {
+            const name = row[`${prefix} Name`];
+            if (!name) continue;
+            const contactData = {
+              name,
+              email:       row[`${prefix} Email`]       || null,
+              phone:       row[`${prefix} Phone`]        || null,
+              designation: row[`${prefix} Designation`]  || null,
+              updatedBy:   (req as any).user.id,
+              updatedAt:   new Date(),
+            };
+            const [existingContact] = await db.select().from(accountContacts)
+              .where(and(eq(accountContacts.accountId, accountId), eq(accountContacts.contactType, type)));
+            if (existingContact) {
+              await db.update(accountContacts).set(contactData).where(eq(accountContacts.id, existingContact.id));
+            } else {
+              await db.insert(accountContacts).values({
+                id: crypto.randomUUID(), accountId, contactType: type, ...contactData,
+              });
+            }
+          }
+
+  app.get("/api/support-tickets/:id", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const [ticket] = await db.select({
+        id: supportTickets.id,
+        accountId: supportTickets.accountId,
+        accountName: accounts.name,
+        portalUserName: portalUsers.name,
+        portalUserEmail: portalUsers.email,
+        title: supportTickets.title,
+        description: supportTickets.description,
+        ticketType: supportTickets.ticketType,
+        priority: supportTickets.priority,
+        status: supportTickets.status,
+        assignedTo: supportTickets.assignedTo,
+        assignedToName: users.name,
+        tags: supportTickets.tags,
+        attachmentUrl: supportTickets.attachmentUrl,
+        internalNotes: supportTickets.internalNotes,
+        createdAt: supportTickets.createdAt,
+        updatedAt: supportTickets.updatedAt,
+      }).from(supportTickets)
+        .leftJoin(accounts, eq(supportTickets.accountId, accounts.id))
+        .leftJoin(portalUsers, eq(supportTickets.portalUserId, portalUsers.id))
+        .leftJoin(users, eq(supportTickets.assignedTo, users.id))
+        .where(eq(supportTickets.id, req.params.id))
+        .limit(1);
+      if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+      if (user.role !== 'admin') {
+        const canAccess = await db.select({ id: accountAssignments.id }).from(accountAssignments).where(and(
+          eq(accountAssignments.accountId, ticket.accountId),
+          eq(accountAssignments.csmId, user.id),
+          eq(accountAssignments.isActive, true),
+        )).limit(1);
+        if (canAccess.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+      res.json(ticket);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch ticket" });
+    }
+  });
+
+  app.patch("/api/support-tickets/:id", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      let query;
+      if (user.role === 'admin') {
+        query = db.select({
+          id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
+          tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
+          mrr: accounts.mrr, employees: accounts.employees, location: accounts.location, billingCycle: accounts.billingCycle,
+          modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
+          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
+          csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
+          notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+        })
+        .from(accounts)
+        .leftJoin(users, eq(accounts.csmId, users.id))
+        .orderBy(desc(accounts.createdAt));
+      } else {
+        // ✅ Returns csmRole so frontend can filter My Accounts vs All Assigned
+        query = db.select({
+          id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
+          tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
+          mrr: accounts.mrr, employees: accounts.employees, location: accounts.location, billingCycle: accounts.billingCycle,
+          modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
+          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
+          csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
+          notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+          csmRole: accountAssignments.roleType,
+        })
+        .where(eq(supportTickets.id, ticketId))
+        .returning();
+      await recomputeAndPersistHealth(existingTicket.accountId, 'ticket_updated', user.id);
+      res.json(updated);
+    } catch (err) {
+      console.error("Error updating support ticket:", err);
+      res.status(500).json({ error: "Failed to update support ticket" });
+    }
+  });
+
+  app.get("/api/support-tickets/:id/comments", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const [ticket] = await db.select().from(supportTickets).where(eq(supportTickets.id, req.params.id)).limit(1);
+      if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+      if (user.role !== 'admin') {
+        const canAccess = await db.select({ id: accountAssignments.id }).from(accountAssignments).where(and(
+          eq(accountAssignments.accountId, ticket.accountId),
+          eq(accountAssignments.csmId, user.id),
+          eq(accountAssignments.isActive, true),
+        )).limit(1);
+        if (canAccess.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+      const results = await query;
+      const { tier, status, renewWithinDays, healthLt } = req.query as Record<string, string | undefined>;
+      const now = new Date();
+      const filtered = results.filter((acc: any) => {
+        if (tier && acc.tier !== tier) return false;
+        if (status && normalizeLifecycleStatus(acc.lifecycleStage || acc.status) !== normalizeLifecycleStatus(status)) return false;
+        if (healthLt && Number(acc.health ?? 0) >= Number(healthLt)) return false;
+        if (renewWithinDays) {
+          const renewal = acc.renewalDate ? new Date(acc.renewalDate) : null;
+          if (!renewal) return false;
+          const diff = Math.ceil((renewal.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+          if (diff > Number(renewWithinDays)) return false;
+        }
+        return true;
+      });
+      const standardized = filtered.map((acc: any) => ({
+        ...acc,
+        lifecycleStage: normalizeLifecycleStatus(acc.lifecycleStage || acc.status),
+        status: normalizeLifecycleStatus(acc.lifecycleStage || acc.status),
+        onboardingStage: normalizeStatus(acc.onboardingStage || (normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
+        riskStatus: normalizeStatus(acc.riskStatus || (normalizeStatus(acc.lifecycleStage || acc.status) === 'at risk' ? 'at risk' : normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'churned' ? 'critical' : 'healthy')),
+        tier: normalizeAccountTier(acc.tier),
+        expansionStatus: normalizeStatus(acc.expansionStatus || 'no opportunity'),
+        expansionType: acc.expansionType ? normalizeStatus(acc.expansionType) : '',
+      }));
+      res.json(standardized);
+    } catch (err) {
+      console.error("Error fetching comments:", err);
+      res.status(500).json({ error: "Failed to fetch comments" });
+    }
+  });
+
+  app.post("/api/accounts", authenticate, isAdmin, async (req, res) => {
     try {
       const data = { ...req.body };
       data.tier = normalizeAccountTier(data.tier);
@@ -4013,6 +4431,872 @@ async function startServer() {
       res.status(500).json({ error: "Failed to save customer feedback" });
     }
   });
+
+  app.post("/api/forms/sales-handoff", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const {
+        accountName, status, tier, arr, mrr, location, employees, billingCycle,
+        contractSignedDate, paymentReceivedDate, subscriptionStartedOn, anticipatedGoLiveDate,
+        renewalDate, agreementDocUrl, phSalesContact, modulesPurchased, modulesNotAdopted, modulesNotAdoptedReason,
+        csmId, suggestedCsmId, notes, dealType, customData,
+      } = req.body;
+
+      // Backward compatibility:
+      // - `csmId` may still be sent by older clients.
+      // - `suggestedCsmId` is the new field and is only used as a recommendation for handoff metadata.
+      const recommendedCsmId = suggestedCsmId || csmId || null;
+
+      let accountId = req.body.accountId;
+      if (!accountId) {
+        const [newAccount] = await db.insert(accounts).values({
+          id: crypto.randomUUID(),
+          name: accountName,
+          status: status || 'Kickoff Pending',
+          tier: normalizeAccountTier(tier || 'Gold'),
+          arr: String(arr || 0),
+          mrr: String(mrr || 0),
+          location: location || null,
+          employees: employees ? Number(employees) : null,
+          billingCycle: billingCycle || null,
+          contractSignedDate: contractSignedDate ? new Date(contractSignedDate) : null,
+          paymentReceivedDate: paymentReceivedDate ? new Date(paymentReceivedDate) : null,
+          subscriptionStartedOn: subscriptionStartedOn ? new Date(subscriptionStartedOn) : null,
+          anticipatedGoLiveDate: anticipatedGoLiveDate ? new Date(anticipatedGoLiveDate) : null,
+          renewalDate: renewalDate ? new Date(renewalDate) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          agreementDocUrl: agreementDocUrl || null,
+          phSalesContact: phSalesContact || null,
+          modulesPurchased: modulesPurchased || null,
+          modulesNotAdopted: modulesNotAdopted || null,
+          modulesNotAdoptedReason: modulesNotAdoptedReason || null,
+          // Sales handoff should not directly assign the account owner.
+          csmId: null,
+          customData: JSON.stringify(customData || {}),
+          createdAt: new Date(),
+        }).returning();
+        accountId = newAccount.id;
+        await logHealthPoint({ accountId, health: Number(newAccount.health ?? 100), source: 'account_create', changedBy: user.id });
+      }
+
+      await db.insert(salesHandoffs).values({
+        id: crypto.randomUUID(),
+        accountId,
+        accountName,
+        handoffOwnerId: recommendedCsmId,
+        dealType: dealType || 'new',
+        contractValue: String(arr || 0),
+        notes: notes || null,
+        customData: JSON.stringify(customData || {}),
+        createdBy: user.id,
+        createdAt: new Date(),
+      });
+      contactLogs.forEach((l) => {
+        if (l.changedBy) userIds.add(l.changedBy);
+      });
+      accountLogs.forEach((l) => {
+        if (l.updatedBy) userIds.add(l.updatedBy);
+      });
+
+      const existingOnboarding = await db.select().from(onboarding).where(eq(onboarding.accountId, accountId)).limit(1);
+      if (existingOnboarding.length === 0) {
+        await db.insert(onboarding).values({
+          id: crypto.randomUUID(),
+          accountId,
+          stage: 'Contract Signed',
+          notes: `Auto-created from Sales Handoff. ${notes || ''}`.trim(),
+        });
+      }
+
+      const formattedLogs = logs.map(log => ({
+        id:         log.id,
+        type:       'assignment',
+        roleType:   log.roleType,
+        prevCsm:    log.previousCsmId ? userMap[log.previousCsmId] : 'None',
+        newCsm:     log.newCsmId      ? userMap[log.newCsmId]      : 'None',
+        changedBy:  userMap[log.changedBy] || 'System',
+        timestamp:  log.changedAt,
+        adminName:  userMap[log.changedBy] || 'System',
+        csmName:    log.newCsmId      ? userMap[log.newCsmId]      : 'None',
+        createdAt:  log.changedAt,
+      }));
+      const formattedContactLogs = contactLogs.map((log) => ({
+        id: log.id,
+        type: 'contact',
+        action: log.action,
+        contactType: log.contactType,
+        details: `${log.name || 'Contact'} (${log.contactType || 'unknown'})`,
+        changedBy: userMap[log.changedBy || ''] || 'System',
+        timestamp: log.createdAt,
+        createdAt: log.createdAt,
+      }));
+      const formattedAccountLogs = accountLogs.map((log) => ({
+        id: log.id,
+        type: 'account',
+        action: 'updated',
+        fieldName: log.fieldName,
+        details: `${log.fieldName}: ${log.oldValue || '-'} → ${log.newValue || '-'}`,
+        changedBy: userMap[log.updatedBy || ''] || 'System',
+        timestamp: log.createdAt,
+        createdAt: log.createdAt,
+      }));
+      const formattedTicketLogs = ticketLogs.map((log) => ({
+        id: `ticket-${log.id}`,
+        type: 'ticket',
+        action: 'updated',
+        details: `Ticket "${log.title}" status ${log.status}, priority ${log.priority}`,
+        changedBy: 'System',
+        timestamp: log.updatedAt,
+        createdAt: log.updatedAt,
+      }));
+      res.json([...formattedLogs, ...formattedContactLogs, ...formattedAccountLogs, ...formattedTicketLogs].sort((a, b) => (
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      )));
+    } catch (err) {
+      console.error("Error in sales handoff:", err);
+      res.status(500).json({ error: "Failed to submit sales handoff" });
+    }
+  });
+
+  app.get("/api/forms/submissions/sales-handoff", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const scopedAccountIds = user.role === 'admin'
+        ? null
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: salesHandoffs.id,
+            accountId: salesHandoffs.accountId,
+            accountName: salesHandoffs.accountName,
+            dealType: salesHandoffs.dealType,
+            contractValue: salesHandoffs.contractValue,
+            notes: salesHandoffs.notes,
+            createdAt: salesHandoffs.createdAt,
+            createdByName: users.name,
+          }).from(salesHandoffs).leftJoin(users, eq(salesHandoffs.createdBy, users.id)).orderBy(desc(salesHandoffs.createdAt))
+        : (scopedAccountIds && scopedAccountIds.length > 0
+            ? await db.select({
+                id: salesHandoffs.id,
+                accountId: salesHandoffs.accountId,
+                accountName: salesHandoffs.accountName,
+                dealType: salesHandoffs.dealType,
+                contractValue: salesHandoffs.contractValue,
+                notes: salesHandoffs.notes,
+                createdAt: salesHandoffs.createdAt,
+                createdByName: users.name,
+              }).from(salesHandoffs)
+                .leftJoin(users, eq(salesHandoffs.createdBy, users.id))
+                .where(inArray(salesHandoffs.accountId, scopedAccountIds))
+                .orderBy(desc(salesHandoffs.createdAt))
+            : []);
+
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch sales handoff submissions" });
+    }
+  });
+
+  app.get("/api/forms/submissions/customer-feedback", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const scopedAccountIds = user.role === 'admin'
+        ? null
+        : (await db.select({ accountId: accountAssignments.accountId })
+            .from(accountAssignments)
+            .where(and(eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true))))
+            .map(r => r.accountId);
+
+      const rows = user.role === 'admin'
+        ? await db.select({
+            id: customerFeedback.id,
+            accountId: customerFeedback.accountId,
+            accountName: accounts.name,
+            csat: customerFeedback.csat,
+            nps: customerFeedback.nps,
+            feedback: customerFeedback.feedback,
+            createdAt: customerFeedback.createdAt,
+            submittedByName: users.name,
+          })
+          .from(customerFeedback)
+          .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+          .leftJoin(users, eq(customerFeedback.submittedBy, users.id))
+          .orderBy(desc(customerFeedback.createdAt))
+        : (scopedAccountIds && scopedAccountIds.length > 0
+            ? await db.select({
+                id: customerFeedback.id,
+                accountId: customerFeedback.accountId,
+                accountName: accounts.name,
+                csat: customerFeedback.csat,
+                nps: customerFeedback.nps,
+                feedback: customerFeedback.feedback,
+                createdAt: customerFeedback.createdAt,
+                submittedByName: users.name,
+              })
+              .from(customerFeedback)
+              .leftJoin(accounts, eq(customerFeedback.accountId, accounts.id))
+              .leftJoin(users, eq(customerFeedback.submittedBy, users.id))
+              .where(inArray(customerFeedback.accountId, scopedAccountIds))
+              .orderBy(desc(customerFeedback.createdAt))
+            : []);
+
+      res.json(rows);
+    } catch {
+      res.status(500).json({ error: "Failed to fetch customer feedback submissions" });
+    }
+  });
+
+  app.get("/api/accounts/:id/contacts", authenticate, async (req, res) => {
+    try {
+      const result = await db.select().from(accountContacts).where(eq(accountContacts.accountId, req.params.id));
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  app.patch("/api/accounts/:id/contacts", authenticate, async (req, res) => {
+    const { contactId, contactType, name, designation, email, phone, personaId } = req.body;
+    const accountId = req.params.id;
+    try {
+      const [existing] = contactId
+        ? await db.select().from(accountContacts)
+            .where(and(eq(accountContacts.accountId, accountId), eq(accountContacts.id, contactId)))
+        : await db.select().from(accountContacts)
+            .where(and(eq(accountContacts.accountId, accountId), eq(accountContacts.contactType, contactType)));
+
+      if (existing) {
+        await db.update(accountContacts).set({
+          name:        name        ?? existing.name,
+          designation: designation ?? existing.designation,
+          email:       email       ?? existing.email,
+          phone:       phone       ?? existing.phone,
+          personaId:   personaId   ?? existing.personaId,
+          updatedBy: (req as any).user.id,
+          updatedAt: new Date(),
+        }).where(eq(accountContacts.id, existing.id));
+        await db.insert(contactAuditLogs).values({
+          id: crypto.randomUUID(),
+          accountId,
+          contactId: existing.id,
+          action: 'updated',
+          contactType: existing.contactType,
+          name: name ?? existing.name,
+          designation: designation ?? existing.designation,
+          email: email ?? existing.email,
+          phone: phone ?? existing.phone,
+          changedBy: (req as any).user.id,
+          createdAt: new Date(),
+        });
+      } else {
+        if (!name) return res.status(400).json({ error: "Name is required for new contacts" });
+        const [created] = await db.insert(accountContacts).values({
+          accountId, contactType, name, designation, email, phone, personaId: personaId || null,
+          updatedBy: (req as any).user.id,
+          updatedAt: new Date(),
+        }).returning({ id: accountContacts.id, contactType: accountContacts.contactType });
+        await db.insert(contactAuditLogs).values({
+          id: crypto.randomUUID(),
+          accountId,
+          contactId: created.id,
+          action: 'created',
+          contactType: created.contactType,
+          name,
+          designation: designation || null,
+          email: email || null,
+          phone: phone || null,
+          changedBy: (req as any).user.id,
+          createdAt: new Date(),
+        });
+      }
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to save contact" });
+    }
+  });
+
+  app.delete("/api/accounts/:accountId/contacts/:contactId", authenticate, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      const { accountId, contactId } = req.params;
+
+      if (user.role !== 'admin') {
+        const assigned = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(
+            eq(accountAssignments.accountId, accountId),
+            eq(accountAssignments.csmId, user.id),
+            eq(accountAssignments.isActive, true)
+          ))
+          .limit(1);
+        if (assigned.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+
+      const [existing] = await db.select().from(accountContacts).where(and(
+        eq(accountContacts.id, contactId),
+        eq(accountContacts.accountId, accountId)
+      )).limit(1);
+      if (!existing) return res.status(404).json({ error: "Contact not found" });
+
+      await db.delete(accountContacts).where(and(
+        eq(accountContacts.id, contactId),
+        eq(accountContacts.accountId, accountId)
+      ));
+      await db.insert(contactAuditLogs).values({
+        id: crypto.randomUUID(),
+        accountId,
+        contactId: existing.id,
+        action: 'deleted',
+        contactType: existing.contactType,
+        name: existing.name,
+        designation: existing.designation,
+        email: existing.email,
+        phone: existing.phone,
+        changedBy: user.id,
+        createdAt: new Date(),
+      });
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error deleting contact:", err);
+      res.status(500).json({ error: "Failed to delete contact" });
+    }
+  });
+
+  app.get("/api/contacts", authenticate, async (req, res) => {
+    try {
+      const [account] = await db.select({
+        id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
+        tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
+        mrr: accounts.mrr, employees: accounts.employees, location: accounts.location,
+        modulesPurchased: accounts.modulesPurchased,
+        billingCycle: accounts.billingCycle,
+        contractSignedDate: accounts.contractSignedDate,
+        paymentReceivedDate: accounts.paymentReceivedDate,
+        subscriptionStartedOn: accounts.subscriptionStartedOn,
+        anticipatedGoLiveDate: accounts.anticipatedGoLiveDate,
+        renewalDate: accounts.renewalDate,
+        renewalStage: accounts.renewalStage,
+        renewalProbability: accounts.renewalProbability,
+        forecastArr: accounts.forecastArr,
+        agreementDocUrl: accounts.agreementDocUrl,
+        phSalesContact: accounts.phSalesContact,
+        modulesNotAdopted: accounts.modulesNotAdopted,
+        modulesNotAdoptedReason: accounts.modulesNotAdoptedReason,
+        csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
+        notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+      })
+      .from(accountContacts)
+      .leftJoin(accounts, eq(accountContacts.accountId, accounts.id))
+      .leftJoin(contactPersonas, eq(accountContacts.personaId, contactPersonas.id));
+
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      res.json({
+        ...account,
+        lifecycleStage: normalizeLifecycleStatus(account.lifecycleStage || account.status),
+        status: normalizeLifecycleStatus(account.lifecycleStage || account.status),
+        onboardingStage: normalizeStatus(account.onboardingStage || (normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
+        riskStatus: normalizeStatus(account.riskStatus || (normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'churned' ? 'critical' : 'healthy')),
+        tier: normalizeAccountTier(account.tier),
+        expansionStatus: normalizeStatus(account.expansionStatus || 'no opportunity'),
+        expansionType: account.expansionType ? normalizeStatus(account.expansionType) : '',
+      });
+    } catch (err) {
+      console.error("Error fetching contacts:", err);
+      res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  app.get("/api/accounts/:id/full-export", authenticate, async (req, res) => {
+    try {
+      const accountId = req.params.id;
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      const contacts = await db.select().from(accountContacts).where(eq(accountContacts.accountId, accountId));
+      const assignments = await db.select().from(accountAssignments).where(eq(accountAssignments.accountId, accountId));
+      const healthHistory = await db.select().from(accountHealthHistory).where(eq(accountHealthHistory.accountId, accountId));
+      const activity = await db.select().from(assignmentLogs).where(eq(assignmentLogs.accountId, accountId));
+      const accountAudits = await db.select().from(accountAuditLogs).where(eq(accountAuditLogs.accountId, accountId));
+      const contactAudits = await db.select().from(contactAuditLogs).where(eq(contactAuditLogs.accountId, accountId));
+
+      const rows: Record<string, any>[] = [];
+      rows.push({ section: 'account', ...account });
+      contacts.forEach((c) => rows.push({ section: 'contact', ...c }));
+      assignments.forEach((a) => rows.push({ section: 'assignment', ...a }));
+      healthHistory.forEach((h) => rows.push({ section: 'health_history', ...h }));
+      activity.forEach((a) => rows.push({ section: 'activity', ...a }));
+      accountAudits.forEach((a) => rows.push({ section: 'account_audit', ...a }));
+      contactAudits.forEach((a) => rows.push({ section: 'contact_audit', ...a }));
+      res.json(rows);
+    } catch (err) {
+      console.error("Error exporting full account:", err);
+      res.status(500).json({ error: "Failed to export account backup" });
+    }
+  });
+
+  app.get("/api/accounts/:id/health-history", authenticate, async (req, res) => {
+    try {
+      const rows = await db.select({
+        id: accountHealthHistory.id,
+        health: accountHealthHistory.health,
+        source: accountHealthHistory.source,
+        note: accountHealthHistory.note,
+        createdAt: accountHealthHistory.createdAt,
+        changedByName: users.name,
+      })
+      .from(accountHealthHistory)
+      .leftJoin(users, eq(accountHealthHistory.changedBy, users.id))
+      .where(eq(accountHealthHistory.accountId, req.params.id))
+      .orderBy(accountHealthHistory.createdAt);
+
+      if (rows.length === 0) {
+        const [account] = await db.select({
+          id: accounts.id,
+          health: accounts.health,
+          createdAt: accounts.createdAt,
+        }).from(accounts).where(eq(accounts.id, req.params.id));
+        if (!account) return res.status(404).json({ error: "Account not found" });
+        await logHealthPoint({
+          accountId: account.id,
+          health: Number(account.health ?? 100),
+          source: 'backfill',
+          note: 'Auto-created baseline from current account health',
+        });
+        return res.json([{
+          id: `backfill-${account.id}`,
+          health: Number(account.health ?? 100),
+          source: 'backfill',
+          note: 'Auto-created baseline from current account health',
+          createdAt: account.createdAt,
+          changedByName: null,
+        }]);
+      }
+
+      res.json(rows);
+    } catch (err) {
+      console.error("Error fetching health history:", err);
+      res.status(500).json({ error: "Failed to fetch health history" });
+    }
+  });
+
+  // ✅ UPDATED: Secondary CSM blocked from editing; Payroll CSM can edit
+  app.patch("/api/accounts/:id", authenticate, async (req, res) => {
+    const accountId = req.params.id;
+    const updates = req.body;
+    try {
+      const user = (req as any).user;
+      const [existingAccount] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+      if (!existingAccount) return res.status(404).json({ error: "Account not found" });
+
+      if (user.role !== 'admin') {
+        const assigned = await db.select({ id: accountAssignments.id })
+          .from(accountAssignments)
+          .where(and(eq(accountAssignments.accountId, accountId), eq(accountAssignments.csmId, user.id), eq(accountAssignments.isActive, true)))
+          .limit(1);
+        if (assigned.length === 0) return res.status(403).json({ error: "Forbidden" });
+      }
+
+      const [created] = await db.insert(accountContacts).values({
+        id: crypto.randomUUID(),
+        accountId,
+        contactType: String(contactType).toLowerCase(),
+        name,
+        designation: designation || null,
+        email: email || null,
+        phone: phone || null,
+        personaId: personaId || null,
+        updatedBy: user.id,
+        updatedAt: new Date(),
+      }).returning();
+
+      res.json(created);
+    } catch {
+      res.status(500).json({ error: "Failed to create contact" });
+    }
+  });
+
+      const allowedFields = [
+        'name', 'lifecycleStage', 'status', 'onboardingStage', 'riskStatus', 'tier', 'expansionStatus', 'expansionType', 'arr', 'mrr', 'employees',
+        'location', 'modulesPurchased', 'modulesNotAdopted', 'modulesNotAdoptedReason',
+        'billingCycle', 'contractSignedDate', 'paymentReceivedDate',
+        'subscriptionStartedOn', 'anticipatedGoLiveDate',
+        'renewalDate', 'renewalStage', 'renewalProbability', 'forecastArr', 'agreementDocUrl', 'phSalesContact',
+        'csmId', 'churnRisk', 'notes', 'customData',
+      ];
+
+  app.patch("/api/contacts/:id", authenticate, async (req, res) => {
+    try {
+      const { name, email, phone, designation, personaId, accountId, contactType } = req.body || {};
+      const [existing] = await db.select().from(accountContacts).where(eq(accountContacts.id, req.params.id)).limit(1);
+      if (!existing) return res.status(404).json({ error: "Contact not found" });
+      await db.update(accountContacts).set({
+        name: name ?? existing.name,
+        email: email ?? existing.email,
+        phone: phone ?? existing.phone,
+        designation: designation ?? existing.designation,
+        personaId: personaId ?? existing.personaId,
+        accountId: accountId ?? existing.accountId,
+        contactType: contactType ?? existing.contactType,
+        updatedBy: (req as any).user.id,
+        updatedAt: new Date(),
+      }).where(eq(accountContacts.id, req.params.id));
+      await db.insert(contactAuditLogs).values({
+        id: crypto.randomUUID(),
+        accountId: accountId ?? existing.accountId,
+        contactId: existing.id,
+        action: 'updated',
+        contactType: contactType ?? existing.contactType,
+        name: name ?? existing.name,
+        designation: designation ?? existing.designation,
+        email: email ?? existing.email,
+        phone: phone ?? existing.phone,
+        changedBy: (req as any).user.id,
+        createdAt: new Date(),
+      });
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ error: "Failed to update contact" });
+    }
+  });
+
+      if (updateData.tier !== undefined) {
+        updateData.tier = normalizeAccountTier(updateData.tier);
+      }
+      if (updateData.lifecycleStage !== undefined || updateData.status !== undefined) {
+        const normalizedLifecycle = normalizeLifecycleStatus(updateData.lifecycleStage ?? updateData.status);
+        updateData.lifecycleStage = normalizedLifecycle;
+        updateData.status = normalizedLifecycle;
+        if (!isValidAccountStatus(normalizedLifecycle)) {
+          return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(', ')}` });
+        }
+      }
+      if (updateData.onboardingStage !== undefined) {
+        updateData.onboardingStage = normalizeStatus(updateData.onboardingStage);
+        if (!ALLOWED_ONBOARDING_STAGES.includes(updateData.onboardingStage)) return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${ALLOWED_ONBOARDING_STAGES.join(', ')}` });
+      }
+      if (updateData.riskStatus !== undefined) {
+        updateData.riskStatus = normalizeStatus(updateData.riskStatus);
+        if (!ALLOWED_RISK_STATUSES.includes(updateData.riskStatus)) return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${ALLOWED_RISK_STATUSES.join(', ')}` });
+      }
+      if (updateData.expansionStatus !== undefined) {
+        updateData.expansionStatus = normalizeStatus(updateData.expansionStatus);
+        if (!ALLOWED_EXPANSION_STATUSES.includes(updateData.expansionStatus)) return res.status(400).json({ error: `Invalid expansionStatus. Allowed: ${ALLOWED_EXPANSION_STATUSES.join(', ')}` });
+      }
+      if (updateData.expansionType !== undefined) {
+        updateData.expansionType = updateData.expansionType ? normalizeStatus(updateData.expansionType) : null;
+        if (updateData.expansionType && !ALLOWED_EXPANSION_TYPES.includes(updateData.expansionType)) return res.status(400).json({ error: `Invalid expansionType. Allowed: ${ALLOWED_EXPANSION_TYPES.join(', ')}` });
+      }
+      if (updateData.billingCycle !== undefined) {
+        updateData.billingCycle = normalizeBillingCycle(updateData.billingCycle);
+        if (updateData.billingCycle && !ALLOWED_BILLING_CYCLES.includes(updateData.billingCycle)) {
+          return res.status(400).json({ error: `Invalid billingCycle. Allowed: ${ALLOWED_BILLING_CYCLES.join(', ')}` });
+        }
+      }
+
+      if (updateData.customData && typeof updateData.customData !== 'string') {
+        updateData.customData = JSON.stringify(updateData.customData);
+      }
+
+      const dateFields = ['contractSignedDate', 'paymentReceivedDate', 'subscriptionStartedOn', 'anticipatedGoLiveDate', 'renewalDate'];
+      dateFields.forEach((field) => {
+        if (updateData[field] === '') updateData[field] = null;
+        if (typeof updateData[field] === 'string' && updateData[field]) {
+          const dt = new Date(updateData[field]);
+          updateData[field] = Number.isNaN(dt.getTime()) ? null : dt;
+        }
+      });
+
+      ['arr', 'mrr', 'forecastArr'].forEach((field) => {
+        if (updateData[field] === '') updateData[field] = '0';
+      });
+      ['employees', 'renewalProbability', 'health'].forEach((field) => {
+        if (updateData[field] === '') updateData[field] = null;
+      });
+
+      const changedFields = Object.keys(updateData).filter((field) => {
+        const oldVal = (existingAccount as any)[field];
+        const newVal = updateData[field];
+        return String(oldVal ?? '') !== String(newVal ?? '');
+      });
+
+      await db.update(accounts).set(updateData).where(eq(accounts.id, accountId));
+      for (const fieldName of changedFields) {
+        await db.insert(accountAuditLogs).values({
+          id: crypto.randomUUID(),
+          accountId,
+          fieldName,
+          oldValue: String((existingAccount as any)[fieldName] ?? ''),
+          newValue: String(updateData[fieldName] ?? ''),
+          updatedBy: user?.id || null,
+          createdAt: new Date(),
+        });
+      }
+
+      const nextHealth = await recomputeAndPersistHealth(accountId, 'account_update', user?.id);
+      if (nextHealth < 40) {
+        await createTaskIfMissing({
+          accountId,
+          title: `Playbook: Recover ${existingAccount.name} health`,
+          description: 'Health dropped below 40. Execute escalation + adoption recovery workflow.',
+          source: 'playbook',
+          priority: 'High',
+          dueDate: new Date(Date.now() + (7 * 24 * 60 * 60 * 1000)),
+          assignedTo: existingAccount.csmId || user?.id,
+          createdBy: user?.id,
+        });
+      }
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error updating account:", err);
+      res.status(500).json({ error: "Failed to update account", reason: (err as any)?.message || 'Unknown server error' });
+    }
+  });
+
+  app.get("/api/contact-personas", authenticate, async (_req, res) => {
+    try {
+      const rows = await db.select().from(contactPersonas).orderBy(contactPersonas.name);
+      res.json(rows);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch personas" });
+    }
+  });
+
+      const config = await db.select().from(healthConfig).orderBy(desc(healthConfig.updatedAt));
+      const latestConfig: Record<string, any> = {};
+      config.forEach((item: any) => {
+        if (!latestConfig[item.factorKey]) latestConfig[item.factorKey] = item;
+      });
+      let activeFactors = Object.values(latestConfig).filter(f => f.isActive);
+      if (activeFactors.length === 0) {
+        activeFactors = [
+          { factorKey: 'qbr_completion', factorLabel: 'QBR Completion', weight: 25, isActive: true },
+          { factorKey: 'module_adoption', factorLabel: 'Module Adoption', weight: 25, isActive: true },
+          { factorKey: 'renewal_proximity', factorLabel: 'Renewal Proximity', weight: 20, isActive: true },
+          { factorKey: 'support_volume', factorLabel: 'Support Volume', weight: 15, isActive: true },
+          { factorKey: 'nps_sentiment', factorLabel: 'NPS Sentiment', weight: 15, isActive: true },
+        ];
+      }
+
+      const breakdown = await Promise.all(activeFactors.map(async (factor: any) => {
+        let score = 70;
+        switch (factor.factorKey) {
+          case 'qbr_completion': {
+            const sixMonthsAgo = new Date();
+            sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
+            const qbrsList = await db.select().from(qbr).where(and(eq(qbr.accountId, account.id), gte(qbr.scheduledDate, sixMonthsAgo)));
+            if (qbrsList.length > 0) {
+              const completed = qbrsList.filter(q => q.status === 'Completed').length;
+              score = Math.round((completed / qbrsList.length) * 100);
+            }
+            break;
+          }
+          case 'module_adoption': {
+            const modulesList = account.modulesPurchased ? account.modulesPurchased.split(',').filter(Boolean) : [];
+            score = Math.min(100, Math.round((modulesList.length / 5) * 100));
+            break;
+          }
+          case 'renewal_proximity': {
+            const daysToRenewal = Math.ceil((new Date(account.renewalDate).getTime() - new Date().getTime()) / (1000 * 3600 * 24));
+            score = daysToRenewal > 180 ? 100 : daysToRenewal > 90 ? 80 : daysToRenewal > 30 ? 60 : 30;
+            break;
+          }
+          case 'last_login': {
+            const [lastInteraction] = await db.select({ createdAt: interactions.createdAt })
+              .from(interactions)
+              .where(eq(interactions.accountId, account.id))
+              .orderBy(desc(interactions.createdAt))
+              .limit(1);
+            if (!lastInteraction?.createdAt) score = 40;
+            else {
+              const days = Math.ceil((new Date().getTime() - new Date(lastInteraction.createdAt).getTime()) / (1000 * 60 * 60 * 24));
+              score = days <= 7 ? 100 : days <= 30 ? 85 : days <= 60 ? 65 : 40;
+            }
+            break;
+          }
+          case 'support_volume': {
+            const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+            const ticketRows = await db.select()
+              .from(supportTickets)
+              .where(and(eq(supportTickets.accountId, account.id), gte(supportTickets.createdAt, thirtyDaysAgo)));
+            const openCount = ticketRows.filter(t => !['Resolved', 'Closed'].includes(String(t.status))).length;
+            score = openCount === 0 ? 100 : openCount <= 2 ? 85 : openCount <= 5 ? 65 : 35;
+            break;
+          }
+          case 'nps_sentiment': {
+            const [latestFeedback] = await db.select({ nps: customerFeedback.nps })
+              .from(customerFeedback)
+              .where(eq(customerFeedback.accountId, account.id))
+              .orderBy(desc(customerFeedback.createdAt))
+              .limit(1);
+            if (latestFeedback?.nps === null || latestFeedback?.nps === undefined) score = 65;
+            else {
+              const nps = Number(latestFeedback.nps);
+              score = nps >= 9 ? 100 : nps >= 7 ? 80 : nps >= 5 ? 55 : 30;
+            }
+            break;
+          }
+        }
+        if (!allowedTaskPriority.includes(cfg.taskPriority)) {
+          return res.status(400).json({ error: `Invalid task priority for ${cfg.accountTier}` });
+        }
+        if (!allowedSeverity.includes(cfg.notificationSeverity)) {
+          return res.status(400).json({ error: `Invalid notification severity for ${cfg.accountTier}` });
+        }
+        const safeSlaDays = Math.min(30, Math.max(1, Number(cfg.slaDays || 7)));
+
+        const existing = await db.select().from(playbookConfig).where(eq(playbookConfig.accountTier, cfg.accountTier)).limit(1);
+        if (existing.length > 0) {
+          await db.update(playbookConfig).set({
+            taskPriority: cfg.taskPriority,
+            notificationSeverity: cfg.notificationSeverity,
+            slaDays: safeSlaDays,
+            updatedAt: new Date(),
+          }).where(eq(playbookConfig.id, existing[0].id));
+        } else {
+          await db.insert(playbookConfig).values({
+            id: crypto.randomUUID(),
+            accountTier: cfg.accountTier,
+            taskPriority: cfg.taskPriority || 'Medium',
+            notificationSeverity: cfg.notificationSeverity || 'warning',
+            slaDays: safeSlaDays,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+        }
+      }
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to save playbook config" });
+    }
+  });
+
+  app.get("/api/accounts/:id/health-score", authenticate, async (req, res) => {
+    try {
+      const { finalScore, factors } = await calculateAccountHealth(req.params.id);
+      res.json({ accountId: req.params.id, healthScore: finalScore, factors });
+    } catch {
+      res.status(404).json({ error: "Account not found" });
+    }
+  });
+
+  app.get("/api/accounts/:id/assignments", authenticate, async (req, res) => {
+    try {
+      const sectionMap: Record<string, string> = {
+        'sales-handoff': 'form_sales_handoff',
+        'customer-feedback': 'form_customer_feedback',
+        'onboarding-feedback': 'form_onboarding_feedback',
+        'support-feedback': 'form_support_feedback',
+        'relationship-feedback': 'form_relationship_feedback',
+      };
+      const section = sectionMap[req.params.formType] || 'form_customer_feedback';
+      const fields = await db.select().from(fieldConfig)
+        .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
+        .orderBy(fieldConfig.sortOrder);
+      res.json(fields);
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch form config" });
+    }
+  });
+
+  app.patch("/api/accounts/:id/assignments", authenticate, async (req, res) => {
+    const { roleType, csmId, phone } = req.body;
+    const normalizedRoleType = String(roleType || '').toLowerCase();
+    const accountId = req.params.id;
+    try {
+      const [existing] = await db.select()
+        .from(accountAssignments)
+        .where(and(
+          eq(accountAssignments.accountId, accountId),
+          eq(accountAssignments.roleType, normalizedRoleType),
+          eq(accountAssignments.isActive, true)
+        ));
+
+  app.get("/api/public/forms/:token/config", async (req, res) => {
+    try {
+      const [link] = await db.select().from(publicFormLinks).where(eq(publicFormLinks.token, req.params.token));
+      if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
+      if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
+      const sectionMap: Record<string, string> = {
+        'sales-handoff': 'form_sales_handoff',
+        'customer-feedback': 'form_customer_feedback',
+        'onboarding-feedback': 'form_onboarding_feedback',
+        'support-feedback': 'form_support_feedback',
+        'relationship-feedback': 'form_relationship_feedback',
+      };
+      const section = sectionMap[link.formType] || 'form_customer_feedback';
+      const fields = await db.select().from(fieldConfig)
+        .where(and(eq(fieldConfig.isActive, true), eq(fieldConfig.section, section)))
+        .orderBy(fieldConfig.sortOrder);
+      res.json({ formType: link.formType, fields });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to load public form" });
+    }
+  });
+
+  app.post("/api/public/forms/:token/submit", async (req, res) => {
+    try {
+      const [link] = await db.select().from(publicFormLinks).where(eq(publicFormLinks.token, req.params.token));
+      if (!link || !link.isActive) return res.status(404).json({ error: "Form link not found" });
+      if (link.expiresAt && new Date(link.expiresAt) < new Date()) return res.status(410).json({ error: "Form link expired" });
+
+      if (['customer-feedback', 'onboarding-feedback', 'support-feedback', 'relationship-feedback'].includes(link.formType)) {
+        const { accountId, csat, nps, feedback, customData } = req.body;
+        if (!accountId) {
+          return res.status(400).json({ error: "accountId is required for customer feedback" });
+        }
+        await db.update(accountAssignments).set({ isActive: false }).where(eq(accountAssignments.id, existing.id));
+        await db.insert(assignmentLogs).values({
+          accountId, roleType: normalizedRoleType,
+          previousCsmId: existing.csmId,
+          newCsmId: csmId,
+          changedBy: (req as any).user.id,
+          changedAt: new Date(),
+        });
+      } else {
+        await db.insert(assignmentLogs).values({
+          accountId, roleType: normalizedRoleType,
+          previousCsmId: null,
+          newCsmId: csmId,
+          changedBy: (req as any).user.id,
+          changedAt: new Date(),
+        });
+      }
+
+      await db.insert(accountAssignments).values({
+        accountId, csmId, roleType: normalizedRoleType, phone,
+        assignedBy: (req as any).user.id,
+        assignedAt: new Date(),
+        isActive: true,
+      });
+      res.json({ success: true });
+    } catch (err) {
+      console.error("Error submitting public form:", err);
+      res.status(500).json({ error: "Failed to submit form" });
+    }
+  });
+
+  app.post("/api/forms/customer-feedback", authenticate, async (req, res) => {
+    try {
+      const logs = await db.select()
+        .from(assignmentLogs)
+        .where(eq(assignmentLogs.accountId, req.params.id))
+        .orderBy(desc(assignmentLogs.changedAt));
+      const contactLogs = await db.select().from(contactAuditLogs)
+        .where(eq(contactAuditLogs.accountId, req.params.id))
+        .orderBy(desc(contactAuditLogs.createdAt));
+      const accountLogs = await db.select().from(accountAuditLogs)
+        .where(eq(accountAuditLogs.accountId, req.params.id))
+        .orderBy(desc(accountAuditLogs.createdAt));
+      const ticketLogs = await db.select({
+        id: supportTickets.id,
+        title: supportTickets.title,
+        status: supportTickets.status,
+        priority: supportTickets.priority,
+        createdAt: supportTickets.createdAt,
+        updatedAt: supportTickets.updatedAt,
+      }).from(supportTickets).where(eq(supportTickets.accountId, req.params.id)).orderBy(desc(supportTickets.updatedAt));
 
   app.post("/api/forms/sales-handoff", authenticate, async (req, res) => {
     try {
