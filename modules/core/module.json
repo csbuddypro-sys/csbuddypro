@@ -1,0 +1,10 @@
+{
+  "name": "core",
+  "displayName": "CSBuddyPro core",
+  "version": "0.1.0",
+  "description": "Scaffold module for core.",
+  "permissions": [],
+  "migrations": [],
+  "backend": {"routes": [], "services": []},
+  "frontend": {"routes": [], "components": []}
+}

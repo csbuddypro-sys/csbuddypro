@@ -1,0 +1,10 @@
+{
+  "name": "qbr",
+  "displayName": "CSBuddyPro qbr",
+  "version": "0.1.0",
+  "description": "Scaffold module for qbr.",
+  "permissions": [],
+  "migrations": [],
+  "backend": {"routes": [], "services": []},
+  "frontend": {"routes": [], "components": []}
+}

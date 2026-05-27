@@ -1,0 +1,9 @@
+{
+  "modules": [
+    {"name":"core","enabled":true,"version":"0.1.0","entry":"./core/module.json"},
+    {"name":"health-score","enabled":true,"version":"0.1.0","entry":"./health-score/module.json"},
+    {"name":"onboarding","enabled":true,"version":"0.1.0","entry":"./onboarding/module.json"},
+    {"name":"qbr","enabled":true,"version":"0.1.0","entry":"./qbr/module.json"},
+    {"name":"renewals","enabled":true,"version":"0.1.0","entry":"./renewals/module.json"}
+  ]
+}
