@@ -1,20 +1,59 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# CSBuddyPro
 
-# Run and deploy your AI Studio app
+Open-source Customer Success Operating System (self-hostable SaaS) focused on accounts, health, onboarding, renewals, tickets, and customer portal collaboration.
 
-This contains everything you need to run your app locally.
+## Screenshots
+- _Add screenshots in `/docs/assets`._
 
-View your app in AI Studio: https://ai.studio/apps/875794a8-9e71-44fa-8293-0f0bc4daaf16
+## Features
+- Account + contact lifecycle management
+- Ticketing and portal collaboration
+- Health scoring and CS automation
+- Dashboard/admin metrics
+- Modular extension model (`/modules`, `/plugins`)
 
-## Run Locally
+## Architecture
+- `frontend/`: frontend app boundary (current React app in `src/`, migration path documented)
+- `backend/`: backend service boundary (current API in `server.ts`)
+- `modules/`: installable domain modules
+- `plugins/`: optional integrations
+- `docker/`: container/runtime assets
+- `docs/`: contributor and deployment guides
 
-**Prerequisites:**  Node.js
+## Quick Start
+```bash
+cp .env.example .env
+npm ci
+docker compose up --build
+```
 
+## Local Development
+```bash
+npm ci
+npm run dev
+```
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Docker
+- Backend image: `docker/Dockerfile.backend`
+- Frontend image: `docker/Dockerfile.frontend`
+- Compose stack: `docker-compose.yml`
+
+## Module system
+See `docs/module-development.md` and `modules/registry.json`.
+
+## Plugin system
+See `docs/plugin-development.md` and `plugins/registry.json`.
+
+## Deployment
+- Render: `render.yaml`
+- Railway: `railway.json`
+- Docker/VPS/Coolify: `docs/deployment.md`
+
+## Contributing
+See `CONTRIBUTING.md`.
+
+## Roadmap
+See `ROADMAP.md`.
+
+## License
+AGPL-3.0-or-later (`LICENSE`).

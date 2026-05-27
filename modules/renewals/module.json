@@ -1,0 +1,10 @@
+{
+  "name": "renewals",
+  "displayName": "CSBuddyPro renewals",
+  "version": "0.1.0",
+  "description": "Scaffold module for renewals.",
+  "permissions": [],
+  "migrations": [],
+  "backend": {"routes": [], "services": []},
+  "frontend": {"routes": [], "components": []}
+}

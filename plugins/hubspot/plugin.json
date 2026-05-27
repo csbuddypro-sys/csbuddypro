@@ -1,0 +1,10 @@
+{
+  "name": "hubspot",
+  "displayName": "CSBuddyPro Plugin: hubspot",
+  "version": "0.1.0",
+  "description": "Plugin scaffold for hubspot integration.",
+  "permissions": [],
+  "apiKeys": [],
+  "hooks": [],
+  "routes": []
+}

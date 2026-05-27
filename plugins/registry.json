@@ -1,0 +1,8 @@
+{
+  "plugins": [
+    {"name":"slack","enabled":false,"version":"0.1.0","entry":"./slack/plugin.json"},
+    {"name":"hubspot","enabled":false,"version":"0.1.0","entry":"./hubspot/plugin.json"},
+    {"name":"zapier","enabled":false,"version":"0.1.0","entry":"./zapier/plugin.json"},
+    {"name":"webhooks","enabled":true,"version":"0.1.0","entry":"./webhooks/plugin.json"}
+  ]
+}

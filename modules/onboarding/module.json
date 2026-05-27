@@ -1,0 +1,10 @@
+{
+  "name": "onboarding",
+  "displayName": "CSBuddyPro onboarding",
+  "version": "0.1.0",
+  "description": "Scaffold module for onboarding.",
+  "permissions": [],
+  "migrations": [],
+  "backend": {"routes": [], "services": []},
+  "frontend": {"routes": [], "components": []}
+}

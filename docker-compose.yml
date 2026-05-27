@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: csbuddypro
+      POSTGRES_USER: csbuddypro
+      POSTGRES_PASSWORD: csbuddypro
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://csbuddypro:csbuddypro@db:5432/csbuddypro
+      PORT: 10000
+      NODE_ENV: production
+    depends_on:
+      - db
+    ports:
+      - "10000:10000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

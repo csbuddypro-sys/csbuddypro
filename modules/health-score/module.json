@@ -1,0 +1,10 @@
+{
+  "name": "health-score",
+  "displayName": "CSBuddyPro health-score",
+  "version": "0.1.0",
+  "description": "Scaffold module for health-score.",
+  "permissions": [],
+  "migrations": [],
+  "backend": {"routes": [], "services": []},
+  "frontend": {"routes": [], "components": []}
+}
