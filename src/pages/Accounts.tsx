@@ -57,7 +57,7 @@ export default function Accounts() {
 
   const fetchAccounts = () => {
     setLoading(true);
-    fetch('/api/accounts')
+    fetch('/api/accounts?status=live')
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) setAccountsData(data);
