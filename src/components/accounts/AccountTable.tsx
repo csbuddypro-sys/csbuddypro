@@ -190,7 +190,18 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
               </tr>
             </thead>
             <tbody>
-              {filteredAccounts.map((account) => (
+              {filteredAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={fieldConfig.length + 1} className="px-6 py-12 text-center">
+                    <div className="mx-auto max-w-md space-y-2">
+                      <p className="text-sm font-semibold text-zinc-800">No accounts found</p>
+                      <p className="text-xs text-zinc-500">
+                        Try changing filters, clearing search, or adding/importing accounts if you are an admin.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredAccounts.map((account) => (
                 <tr key={account.id} className="bg-white hover:bg-zinc-50 transition-colors group shadow-sm rounded-xl">
                   {fieldConfig.map(field => (
                     <td key={field.id} className="px-6 py-4 text-zinc-800">

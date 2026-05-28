@@ -1503,30 +1503,25 @@ async function startServer() {
   app.get("/api/accounts", authenticate, async (req, res) => {
     try {
       const user = (req as any).user;
-      let query;
+      const accountListColumns = {
+        id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
+        tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
+        mrr: accounts.mrr, employees: accounts.employees, location: accounts.location, billingCycle: accounts.billingCycle,
+        modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
+        renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
+        csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
+        notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+      };
+
+      let results: any[] = [];
       if (user.role === 'admin') {
-        query = db.select({
-          id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
-          tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
-          mrr: accounts.mrr, employees: accounts.employees, location: accounts.location, billingCycle: accounts.billingCycle,
-          modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
-          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
-          csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
-          notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
-        })
-        .from(accounts)
-        .leftJoin(users, eq(accounts.csmId, users.id))
-        .orderBy(desc(accounts.createdAt));
+        results = await db.select(accountListColumns)
+          .from(accounts)
+          .leftJoin(users, eq(accounts.csmId, users.id))
+          .orderBy(desc(accounts.createdAt));
       } else {
-        // ✅ Returns csmRole so frontend can filter My Accounts vs All Assigned
-        query = db.select({
-          id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status, onboardingStage: accounts.onboardingStage, riskStatus: accounts.riskStatus,
-          tier: accounts.tier, expansionStatus: accounts.expansionStatus, expansionType: accounts.expansionType, health: accounts.health, arr: accounts.arr,
-          mrr: accounts.mrr, employees: accounts.employees, location: accounts.location, billingCycle: accounts.billingCycle,
-          modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
-          renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
-          csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
-          notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+        const assignedRows = await db.select({
+          ...accountListColumns,
           csmRole: accountAssignments.roleType,
         })
         .from(accounts)
@@ -1537,8 +1532,25 @@ async function startServer() {
         ))
         .leftJoin(users, eq(accounts.csmId, users.id))
         .orderBy(desc(accounts.createdAt));
+
+        const legacyRows = await db.select(accountListColumns)
+          .from(accounts)
+          .leftJoin(users, eq(accounts.csmId, users.id))
+          .where(eq(accounts.csmId, user.id))
+          .orderBy(desc(accounts.createdAt));
+
+        const merged = new Map<string, any>();
+        for (const row of legacyRows) {
+          merged.set(row.id, { ...row, csmRole: 'primary' });
+        }
+        for (const row of assignedRows) {
+          merged.set(row.id, row);
+        }
+        results = Array.from(merged.values()).sort((a, b) => {
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        });
       }
-      const results = await query;
+
       const { tier, status, renewWithinDays, healthLt } = req.query as Record<string, string | undefined>;
       const now = new Date();
       const filtered = results.filter((acc: any) => {
