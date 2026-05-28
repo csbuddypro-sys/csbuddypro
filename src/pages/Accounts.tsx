@@ -22,7 +22,7 @@ export default function Accounts() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterPreset, setFilterPreset] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('live');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
   const [renewalFrom, setRenewalFrom] = useState('');
@@ -57,10 +57,22 @@ export default function Accounts() {
 
   const fetchAccounts = () => {
     setLoading(true);
-    fetch('/api/accounts?status=live')
-      .then(res => res.json())
+    fetch('/api/accounts')
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Unable to fetch accounts');
+        }
+        return data;
+      })
       .then(data => {
-        if (Array.isArray(data)) setAccountsData(data);
+        if (Array.isArray(data)) {
+          setAccountsData(data);
+          setError('');
+        } else {
+          setAccountsData([]);
+          setError('Unexpected accounts response from server.');
+        }
         setLoading(false);
       })
       .catch(err => {
@@ -89,7 +101,7 @@ export default function Accounts() {
 
   useEffect(() => {
     if (filterPreset === 'all') {
-      setStatusFilter('live');
+      setStatusFilter('all');
       setTierFilter('all');
       setHealthFilter('all');
       setRenewalFrom('');
