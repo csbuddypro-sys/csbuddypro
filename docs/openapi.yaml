@@ -22,9 +22,76 @@ paths:
       responses:
         '201':
           description: Created
+
+  /api/api-keys:
+    get:
+      summary: List API keys
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create API key
+      responses:
+        '201':
+          description: Created
+  /api/api-keys/{id}/regenerate:
+    post:
+      summary: Regenerate API key secret
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/public/accounts:
+    get:
+      summary: Public API account list
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: OK
+  /api/public/accounts/{id}:
+    get:
+      summary: Public API account details
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/knowledge-base:
+    get:
+      summary: Search knowledge base articles
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create knowledge base article
+      responses:
+        '201':
+          description: Created
+  /api/knowledge-base/suggest:
+    get:
+      summary: Knowledge base instant search suggestions
+      responses:
+        '200':
+          description: OK
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key

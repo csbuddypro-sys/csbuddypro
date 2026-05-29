@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { DEFAULT_STATUS_FRAMEWORK } from '../platform/statusFramework';
 
 type FieldDef = {
   fieldKey: string;
@@ -7,9 +8,6 @@ type FieldDef = {
   fieldType: 'text' | 'number' | 'date' | 'url' | 'textarea';
   isCustom?: boolean;
 };
-const LIFECYCLE_OPTIONS = ['onboarding', 'live', 'churned', 'closed'];
-const ONBOARDING_STAGE_OPTIONS = ['kickoff pending', 'kickoff completed', 'onboarding in progress', 'phase 1 live', 'phase 2 live'];
-const RISK_STATUS_OPTIONS = ['healthy', 'at risk', 'critical'];
 const TIER_OPTIONS = ['bronze', 'silver', 'gold', 'platinum'];
 const EXPANSION_STATUS_OPTIONS = ['no opportunity', 'identified', 'pitching', 'negotiation', 'closed won', 'closed lost'];
 const EXPANSION_TYPE_OPTIONS = ['upsell', 'cross-sell'];
@@ -25,9 +23,9 @@ const DEFAULT_SECTION_FIELDS: Array<{ section: string; fields: FieldDef[] }> = [
     section: 'Basic Info',
     fields: [
       { fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text' },
-      { fieldKey: 'status', fieldLabel: 'Customer Status', fieldType: 'text' },
-      { fieldKey: 'onboardingStage', fieldLabel: 'Onboarding Stage', fieldType: 'text' },
-      { fieldKey: 'riskStatus', fieldLabel: 'Risk Status', fieldType: 'text' },
+      { fieldKey: 'status', fieldLabel: 'Lifecycle Stage', fieldType: 'text' },
+      { fieldKey: 'onboardingStage', fieldLabel: 'Onboarding Status', fieldType: 'text' },
+      { fieldKey: 'riskStatus', fieldLabel: 'Health Status', fieldType: 'text' },
       { fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text' },
       { fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number' },
       { fieldKey: 'location', fieldLabel: 'Location', fieldType: 'text' },
@@ -79,21 +77,27 @@ export default function AccountEditPage() {
   const [fieldConfig, setFieldConfig] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [statusFramework, setStatusFramework] = useState(DEFAULT_STATUS_FRAMEWORK);
 
   useEffect(() => {
     const load = async () => {
-      const [accRes, fieldsRes] = await Promise.all([
+      const [accRes, fieldsRes, statusRes] = await Promise.all([
         fetch(`/api/accounts/${id}`),
         fetch('/api/admin/field-config'),
+        fetch('/api/status-framework'),
       ]);
       const accData = await accRes.json();
       const fieldData = await fieldsRes.json();
+      const statusData = await statusRes.json().catch(() => null);
       if (!accRes.ok) return setError(accData?.error || 'Failed to load account');
       const resolvedCustomData = typeof accData?.customData === 'string'
         ? JSON.parse(accData.customData || '{}')
         : (accData?.customData || {});
       setAccount({ ...accData, customData: resolvedCustomData });
       setFieldConfig(Array.isArray(fieldData) ? fieldData.filter((f) => f.isActive) : []);
+      if (statusData?.lifecycleStages && statusData?.healthStatuses && statusData?.onboardingStatuses) {
+        setStatusFramework(statusData);
+      }
     };
     load();
   }, [id]);
@@ -149,21 +153,21 @@ export default function AccountEditPage() {
     if (field.fieldKey === 'status') {
       return (
         <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
-          {LIFECYCLE_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
+          {statusFramework.lifecycleStages.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}
         </select>
       );
     }
     if (field.fieldKey === 'onboardingStage') {
       return (
         <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
-          {ONBOARDING_STAGE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+          {statusFramework.onboardingStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       );
     }
     if (field.fieldKey === 'riskStatus') {
       return (
         <select value={String(value)} onChange={(e) => updateValue(field, e.target.value)} className={inputClassName}>
-          {RISK_STATUS_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+          {statusFramework.healthStatuses.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       );
     }
