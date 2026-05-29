@@ -108,7 +108,7 @@ export const accountAssignments = pgTable("account_assignments", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
   csmId: uuid("csm_id").references(() => users.id).notNull(),
-  roleType: text("role_type").notNull(), // primary, secondary, payroll
+  roleType: text("role_type").notNull(), // primary, secondary, secondary2
   phone: text("phone"),
   assignedBy: uuid("assigned_by").references(() => users.id).notNull(),
   assignedAt: timestamp("assigned_at").defaultNow().notNull(),
