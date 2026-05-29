@@ -30,3 +30,18 @@ Customer Success
 ├── Escalations
 └── Playbooks
 ```
+
+
+## Implemented product experience
+
+The `/knowledge-base` page now includes:
+
+- Global search across title, content, tags, category, subcategory, and section.
+- Instant suggestions after typing two or more characters.
+- Category sidebar and quick tag filtering.
+- Admin article creation/editing with draft, review, published, and archived statuses.
+- Public, internal, and role-based visibility values.
+- Version history metadata retained on article updates.
+- Recently updated and popular article shortcuts.
+
+Articles are currently stored through the existing configuration-backed storage so the feature remains backward compatible with the previous FAQ implementation.

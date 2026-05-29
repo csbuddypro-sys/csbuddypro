@@ -24,7 +24,8 @@ import {
   Ticket,
   BrainCircuit,
   Bot,
-  DatabaseZap
+  DatabaseZap,
+  KeyRound
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import BrandLogo from '../BrandLogo';
@@ -56,6 +57,7 @@ const adminItems = [
   { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
   { icon: Users, label: 'Portal Setup', path: '/admin/portal' },
   { icon: Bot, label: 'AI Config', path: '/admin/ai-config' },
+  { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
 ];
 
 export default function Sidebar() {

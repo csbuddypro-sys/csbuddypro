@@ -36,6 +36,7 @@ import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
+import ApiManagement from './pages/ApiManagement';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -121,6 +122,7 @@ export default function App() {
                 <Route path="/admin/field-config" element={<AdminFieldConfig />} />
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
+                <Route path="/admin/api-management" element={<ApiManagement />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

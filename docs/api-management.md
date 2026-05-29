@@ -36,3 +36,26 @@ GET    /api/kb/categories
 - Validate permissions per endpoint.
 - Apply rate limits per key and IP.
 - Write audit logs for writes and key lifecycle events.
+
+
+## Product page
+
+Admins can manage keys in the product at:
+
+```text
+/admin/api-management
+```
+
+The page supports account-scoped key creation, regeneration, revocation, permission assignment, and recent request visibility.
+
+## Public API authentication
+
+Use either header style:
+
+```bash
+curl http://localhost:10000/api/public/accounts \
+  -H "x-api-key: csb_live_your_key"
+
+curl http://localhost:10000/api/public/accounts/<account-id> \
+  -H "Authorization: Bearer csb_live_your_key"
+```

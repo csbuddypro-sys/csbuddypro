@@ -13,6 +13,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
 import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { createHash, randomBytes } from "crypto";
 import { recalculateHealthScores } from "./src/services/healthService";
 import { DEFAULT_STATUS_FRAMEWORK, statusValues, toStatusOptions } from "./src/platform/statusFramework";
 
@@ -636,12 +637,16 @@ async function startServer() {
         const meta = String(f.customData || '').toLowerCase();
         return meta.includes('portal_ticket') || meta.includes('portal_quarterly');
       });
-      const faqs = faqRows.map((r: any) => ({
-        id: r.id,
-        question: r.fieldLabel,
-        answer: String(r.dropdownOptions || ''),
-        showInPortalHelp: String(r.fieldType || '').toLowerCase() === 'true',
-      })).filter((x: any) => x.showInPortalHelp);
+      const faqs = faqRows.map((r: any) => {
+        let meta: any = {};
+        try { meta = JSON.parse(String(r.dropdownOptions || '')); } catch { meta = {}; }
+        return {
+          id: r.id,
+          question: meta.title || r.fieldLabel,
+          answer: meta.content || String(r.dropdownOptions || ''),
+          showInPortalHelp: meta.visibility === 'public' || String(r.fieldType || '').toLowerCase() === 'true',
+        };
+      }).filter((x: any) => x.showInPortalHelp);
       res.json({
         user: { id: portalUser.id, name: portalUser.name, email: portalUser.email },
         account: account ? {
@@ -3082,45 +3087,384 @@ async function startServer() {
     }
   });
 
-  app.get("/api/knowledge-base", authenticate, async (_req, res) => {
+  const parseKnowledgeBaseRow = (row: any) => {
+    const legacyAnswer = String(row.dropdownOptions || '');
+    let meta: any = {};
+    try { meta = JSON.parse(legacyAnswer); } catch { meta = {}; }
+    const title = meta.title || row.fieldLabel;
+    const content = meta.content || meta.answer || legacyAnswer;
+    const plainText = String(content || '').replace(/<[^>]*>/g, ' ');
+    return {
+      id: row.id,
+      title,
+      question: title,
+      summary: meta.summary || plainText.slice(0, 180),
+      content,
+      answer: content,
+      category: meta.category || 'General',
+      subcategory: meta.subcategory || '',
+      sectionName: meta.sectionName || meta.section || '',
+      tags: Array.isArray(meta.tags) ? meta.tags : [],
+      status: meta.status || 'published',
+      visibility: meta.visibility || (String(row.fieldType || '').toLowerCase() === 'true' ? 'public' : 'internal'),
+      roleVisibility: Array.isArray(meta.roleVisibility) ? meta.roleVisibility : ['admin', 'csm'],
+      authorName: meta.authorName || 'CSBuddyPro Team',
+      authorId: meta.authorId || row.createdBy || null,
+      version: Number(meta.version || 1),
+      versionHistory: Array.isArray(meta.versionHistory) ? meta.versionHistory : [],
+      showInPortalHelp: meta.visibility === 'public' || String(row.fieldType || '').toLowerCase() === 'true',
+      views: Number(meta.views || 0),
+      lastViewedAt: meta.lastViewedAt || null,
+      updatedAt: row.updatedAt,
+      createdAt: meta.createdAt || row.updatedAt,
+    };
+  };
+
+  const buildKnowledgeBasePayload = (body: any, existing?: any, user?: any) => {
+    const current = existing ? parseKnowledgeBaseRow(existing) : null;
+    const title = String(body.title || body.question || current?.title || '').trim();
+    const content = String(body.content || body.answer || current?.content || '').trim();
+    const status = String(body.status || current?.status || 'draft').toLowerCase();
+    const visibility = String(body.visibility || (body.showInPortalHelp ? 'public' : current?.visibility || 'internal')).toLowerCase();
+    const tags = Array.isArray(body.tags)
+      ? body.tags.map((tag: any) => String(tag).trim()).filter(Boolean)
+      : String(body.tags || current?.tags?.join(',') || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const previousVersions = current?.versionHistory || [];
+    const nextVersion = current ? Number(current.version || 1) + 1 : 1;
+    return {
+      title,
+      question: title,
+      summary: String(body.summary || current?.summary || '').trim(),
+      content,
+      answer: content,
+      category: String(body.category || current?.category || 'General').trim(),
+      subcategory: String(body.subcategory || current?.subcategory || '').trim(),
+      sectionName: String(body.sectionName || body.section || current?.sectionName || '').trim(),
+      tags,
+      status: ['draft', 'review', 'published', 'archived'].includes(status) ? status : 'draft',
+      visibility: ['public', 'internal', 'role-based'].includes(visibility) ? visibility : 'internal',
+      roleVisibility: Array.isArray(body.roleVisibility) ? body.roleVisibility : (current?.roleVisibility || ['admin', 'csm']),
+      authorName: current?.authorName || user?.name || 'CSBuddyPro Team',
+      authorId: current?.authorId || user?.id || null,
+      version: nextVersion,
+      versionHistory: current ? [...previousVersions, {
+        version: current.version,
+        title: current.title,
+        content: current.content,
+        status: current.status,
+        updatedAt: current.updatedAt,
+      }].slice(-20) : [],
+      views: current?.views || 0,
+      lastViewedAt: current?.lastViewedAt || null,
+      createdAt: current?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
+  app.get("/api/knowledge-base", authenticate, async (req, res) => {
+    try {
+      const query = String(req.query.q || '').trim().toLowerCase();
+      const category = String(req.query.category || '').trim();
+      const tag = String(req.query.tag || '').trim().toLowerCase();
+      const status = String(req.query.status || '').trim().toLowerCase();
+      const rows = await db.select().from(fieldConfig)
+        .where(eq(fieldConfig.section, 'knowledge_base'))
+        .orderBy(fieldConfig.sortOrder);
+      let articles = rows.map(parseKnowledgeBaseRow);
+      if (category && category !== 'all') articles = articles.filter((article) => article.category === category || article.subcategory === category);
+      if (tag && tag !== 'all') articles = articles.filter((article) => article.tags.map((t: string) => t.toLowerCase()).includes(tag));
+      if (status && status !== 'all') articles = articles.filter((article) => article.status === status);
+      if (query) {
+        articles = articles.filter((article) => {
+          const haystack = `${article.title} ${article.summary} ${article.content} ${article.category} ${article.subcategory} ${article.sectionName} ${article.tags.join(' ')}`.toLowerCase();
+          return haystack.includes(query);
+        });
+      }
+      res.json(articles);
+    } catch (err) {
+      console.error('Error fetching knowledge base:', err);
+      res.status(500).json({ error: "Failed to fetch knowledge base" });
+    }
+  });
+
+  app.get('/api/knowledge-base/meta', authenticate, async (_req, res) => {
     try {
       const rows = await db.select().from(fieldConfig)
         .where(eq(fieldConfig.section, 'knowledge_base'))
         .orderBy(fieldConfig.sortOrder);
-      res.json(rows.map((r: any) => ({
-        id: r.id,
-        question: r.fieldLabel,
-        answer: String(r.dropdownOptions || ''),
-        showInPortalHelp: String(r.fieldType || '').toLowerCase() === 'true',
-      })));
-    } catch {
-      res.status(500).json({ error: "Failed to fetch knowledge base" });
+      const articles = rows.map(parseKnowledgeBaseRow);
+      const categories = Array.from(new Set(articles.map((article) => article.category).filter(Boolean)));
+      const tags = Array.from(new Set(articles.flatMap((article) => article.tags || [])));
+      const sections = categories.map((category) => ({
+        category,
+        subcategories: Array.from(new Set(articles.filter((article) => article.category === category).map((article) => article.subcategory).filter(Boolean))),
+      }));
+      res.json({ categories, tags, sections });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch knowledge base metadata' });
+    }
+  });
+
+  app.get('/api/knowledge-base/suggest', authenticate, async (req, res) => {
+    try {
+      const query = String(req.query.q || '').trim().toLowerCase();
+      if (!query) return res.json([]);
+      const rows = await db.select().from(fieldConfig)
+        .where(eq(fieldConfig.section, 'knowledge_base'))
+        .orderBy(fieldConfig.sortOrder);
+      const suggestions = rows.map(parseKnowledgeBaseRow)
+        .filter((article) => `${article.title} ${article.tags.join(' ')}`.toLowerCase().includes(query))
+        .slice(0, 8)
+        .map((article) => ({ id: article.id, title: article.title, category: article.category, tags: article.tags }));
+      res.json(suggestions);
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch suggestions' });
     }
   });
 
   app.post("/api/knowledge-base", authenticate, isAdmin, async (req, res) => {
     try {
-      const { question, answer, showInPortalHelp } = req.body || {};
-      if (!question || !answer) return res.status(400).json({ error: "question and answer are required" });
+      const payload = buildKnowledgeBasePayload(req.body || {}, null, (req as any).user);
+      if (!payload.title || !payload.content) return res.status(400).json({ error: "title and content are required" });
       const [row] = await db.insert(fieldConfig).values({
         id: crypto.randomUUID(),
-        fieldKey: `kb_${Date.now()}`,
-        fieldLabel: String(question).trim(),
-        fieldType: showInPortalHelp ? 'true' : 'false',
+        fieldKey: `kb_${Date.now()}_${randomBytes(4).toString('hex')}`,
+        fieldLabel: payload.title,
+        fieldType: payload.visibility === 'public' ? 'true' : 'false',
         showInTable: false,
         showInDetail: false,
         isRequired: false,
         isCustom: true,
-        dropdownOptions: String(answer).trim(),
+        dropdownOptions: JSON.stringify(payload),
         section: 'knowledge_base',
         sortOrder: Date.now(),
         isActive: true,
-        createdBy: null,
+        createdBy: (req as any).user.id,
         updatedAt: new Date(),
       }).returning();
-      res.status(201).json(row);
-    } catch {
-      res.status(500).json({ error: "Failed to create FAQ" });
+      res.status(201).json(parseKnowledgeBaseRow(row));
+    } catch (err) {
+      console.error('Error creating knowledge article:', err);
+      res.status(500).json({ error: "Failed to create article" });
+    }
+  });
+
+  app.patch('/api/knowledge-base/:id', authenticate, isAdmin, async (req, res) => {
+    try {
+      const [existing] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.id, req.params.id), eq(fieldConfig.section, 'knowledge_base'))).limit(1);
+      if (!existing) return res.status(404).json({ error: 'Article not found' });
+      const payload = buildKnowledgeBasePayload(req.body || {}, existing, (req as any).user);
+      await db.update(fieldConfig).set({
+        fieldLabel: payload.title,
+        fieldType: payload.visibility === 'public' ? 'true' : 'false',
+        dropdownOptions: JSON.stringify(payload),
+        isActive: payload.status !== 'archived',
+        updatedAt: new Date(),
+      }).where(eq(fieldConfig.id, req.params.id));
+      res.json({ ...payload, id: req.params.id, question: payload.title, answer: payload.content, showInPortalHelp: payload.visibility === 'public' });
+    } catch (err) {
+      console.error('Error updating knowledge article:', err);
+      res.status(500).json({ error: 'Failed to update article' });
+    }
+  });
+
+  // ── API Management Module Routes ─────────────────────────────
+  const hashApiKey = (key: string) => createHash('sha256').update(key).digest('hex');
+  const createRawApiKey = () => `csb_live_${randomBytes(24).toString('hex')}`;
+  const safeParseJson = (raw: any, fallback: any = {}) => {
+    try { return JSON.parse(String(raw || '')); } catch { return fallback; }
+  };
+  const serializeApiKey = (row: any) => {
+    const meta = safeParseJson(row.dropdownOptions, {});
+    return {
+      id: row.id,
+      name: row.fieldLabel,
+      prefix: meta.prefix,
+      accountId: meta.accountId || null,
+      accountName: meta.accountName || null,
+      permissions: Array.isArray(meta.permissions) ? meta.permissions : [],
+      status: row.isActive && meta.status !== 'revoked' ? 'active' : 'revoked',
+      usageCount: Number(meta.usageCount || 0),
+      lastUsedAt: meta.lastUsedAt || null,
+      createdAt: meta.createdAt || row.updatedAt,
+      updatedAt: meta.updatedAt || row.updatedAt,
+      revokedAt: meta.revokedAt || null,
+      requests: Array.isArray(meta.requests) ? meta.requests.slice(-25).reverse() : [],
+    };
+  };
+  const writeApiKeyRow = async (row: any, meta: any) => {
+    await db.update(fieldConfig).set({
+      fieldLabel: row.fieldLabel,
+      fieldType: meta.status === 'revoked' ? 'revoked' : 'active',
+      dropdownOptions: JSON.stringify(meta),
+      isActive: meta.status !== 'revoked',
+      updatedAt: new Date(),
+    }).where(eq(fieldConfig.id, row.id));
+  };
+
+  app.get('/api/api-keys', authenticate, isAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select().from(fieldConfig)
+        .where(eq(fieldConfig.section, 'api_management'))
+        .orderBy(desc(fieldConfig.updatedAt));
+      res.json(rows.map(serializeApiKey));
+    } catch (err) {
+      console.error('Error fetching API keys:', err);
+      res.status(500).json({ error: 'Failed to fetch API keys' });
+    }
+  });
+
+  app.post('/api/api-keys', authenticate, isAdmin, async (req, res) => {
+    try {
+      const { name, accountId, permissions } = req.body || {};
+      if (!String(name || '').trim()) return res.status(400).json({ error: 'API key name is required' });
+      const [account] = accountId ? await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(eq(accounts.id, accountId)).limit(1) : [];
+      if (accountId && !account) return res.status(400).json({ error: 'Invalid accountId' });
+      const rawKey = createRawApiKey();
+      const now = new Date().toISOString();
+      const meta = {
+        prefix: rawKey.slice(0, 18),
+        keyHash: hashApiKey(rawKey),
+        accountId: account?.id || null,
+        accountName: account?.name || null,
+        permissions: Array.isArray(permissions) ? permissions : ['accounts:read'],
+        status: 'active',
+        usageCount: 0,
+        lastUsedAt: null,
+        requests: [],
+        createdAt: now,
+        updatedAt: now,
+        createdBy: (req as any).user.id,
+      };
+      const [row] = await db.insert(fieldConfig).values({
+        id: crypto.randomUUID(),
+        fieldKey: `api_key_${Date.now()}_${randomBytes(4).toString('hex')}`,
+        fieldLabel: String(name).trim(),
+        fieldType: 'active',
+        showInTable: false,
+        showInDetail: false,
+        isRequired: false,
+        isCustom: true,
+        dropdownOptions: JSON.stringify(meta),
+        section: 'api_management',
+        sortOrder: Date.now(),
+        isActive: true,
+        createdBy: (req as any).user.id,
+        updatedAt: new Date(),
+      }).returning();
+      res.status(201).json({ ...serializeApiKey(row), key: rawKey });
+    } catch (err) {
+      console.error('Error creating API key:', err);
+      res.status(500).json({ error: 'Failed to create API key' });
+    }
+  });
+
+  app.post('/api/api-keys/:id/regenerate', authenticate, isAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.id, req.params.id), eq(fieldConfig.section, 'api_management'))).limit(1);
+      if (!row) return res.status(404).json({ error: 'API key not found' });
+      const rawKey = createRawApiKey();
+      const meta = safeParseJson(row.dropdownOptions, {});
+      const nextMeta = {
+        ...meta,
+        prefix: rawKey.slice(0, 18),
+        keyHash: hashApiKey(rawKey),
+        status: 'active',
+        revokedAt: null,
+        updatedAt: new Date().toISOString(),
+        regeneratedBy: (req as any).user.id,
+      };
+      await writeApiKeyRow(row, nextMeta);
+      res.json({ ...serializeApiKey({ ...row, dropdownOptions: JSON.stringify(nextMeta), isActive: true }), key: rawKey });
+    } catch (err) {
+      console.error('Error regenerating API key:', err);
+      res.status(500).json({ error: 'Failed to regenerate API key' });
+    }
+  });
+
+  app.delete('/api/api-keys/:id', authenticate, isAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.id, req.params.id), eq(fieldConfig.section, 'api_management'))).limit(1);
+      if (!row) return res.status(404).json({ error: 'API key not found' });
+      const meta = safeParseJson(row.dropdownOptions, {});
+      const nextMeta = { ...meta, status: 'revoked', revokedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), revokedBy: (req as any).user.id };
+      await writeApiKeyRow(row, nextMeta);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error revoking API key:', err);
+      res.status(500).json({ error: 'Failed to revoke API key' });
+    }
+  });
+
+  const authenticateApiKey = async (req: any, res: any, next: any) => {
+    const raw = String(req.header('x-api-key') || req.header('authorization')?.replace(/^Bearer\s+/i, '') || '').trim();
+    if (!raw) return res.status(401).json({ error: 'API key required' });
+    const keyHash = hashApiKey(raw);
+    const rows = await db.select().from(fieldConfig).where(and(eq(fieldConfig.section, 'api_management'), eq(fieldConfig.isActive, true)));
+    const row = rows.find((item: any) => safeParseJson(item.dropdownOptions, {}).keyHash === keyHash);
+    if (!row) return res.status(401).json({ error: 'Invalid or revoked API key' });
+    const meta = safeParseJson(row.dropdownOptions, {});
+    req.apiKey = { row, meta };
+    next();
+  };
+  const requireApiPermission = (permission: string) => (req: any, res: any, next: any) => {
+    const permissions = req.apiKey?.meta?.permissions || [];
+    if (!permissions.includes(permission)) return res.status(403).json({ error: `Missing API permission: ${permission}` });
+    next();
+  };
+  const recordApiRequest = async (req: any, statusCode: number) => {
+    const row = req.apiKey?.row;
+    if (!row) return;
+    const meta = safeParseJson(row.dropdownOptions, {});
+    const requestLog = {
+      id: crypto.randomUUID(),
+      method: req.method,
+      path: req.originalUrl,
+      statusCode,
+      accountScope: meta.accountId || null,
+      timestamp: new Date().toISOString(),
+    };
+    const nextMeta = {
+      ...meta,
+      usageCount: Number(meta.usageCount || 0) + 1,
+      lastUsedAt: requestLog.timestamp,
+      requests: [...(Array.isArray(meta.requests) ? meta.requests : []), requestLog].slice(-100),
+      updatedAt: requestLog.timestamp,
+    };
+    await writeApiKeyRow(row, nextMeta);
+  };
+
+  app.get('/api/public/accounts', authenticateApiKey, requireApiPermission('accounts:read'), async (req: any, res) => {
+    try {
+      const meta = req.apiKey.meta;
+      const rows = meta.accountId
+        ? await db.select().from(accounts).where(eq(accounts.id, meta.accountId))
+        : await db.select().from(accounts).orderBy(desc(accounts.createdAt));
+      await recordApiRequest(req, 200);
+      res.json(rows);
+    } catch (err) {
+      await recordApiRequest(req, 500);
+      res.status(500).json({ error: 'Failed to fetch public API accounts' });
+    }
+  });
+
+  app.get('/api/public/accounts/:id', authenticateApiKey, requireApiPermission('accounts:read'), async (req: any, res) => {
+    try {
+      const meta = req.apiKey.meta;
+      if (meta.accountId && meta.accountId !== req.params.id) {
+        await recordApiRequest(req, 403);
+        return res.status(403).json({ error: 'API key is scoped to a different account' });
+      }
+      const [account] = await db.select().from(accounts).where(eq(accounts.id, req.params.id)).limit(1);
+      if (!account) {
+        await recordApiRequest(req, 404);
+        return res.status(404).json({ error: 'Account not found' });
+      }
+      await recordApiRequest(req, 200);
+      res.json(account);
+    } catch (err) {
+      await recordApiRequest(req, 500);
+      res.status(500).json({ error: 'Failed to fetch public API account' });
     }
   });
 
