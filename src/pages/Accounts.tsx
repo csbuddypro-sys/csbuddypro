@@ -5,6 +5,7 @@ import Papa from 'papaparse';
 import AccountTable from '../components/accounts/AccountTable';
 import { exportToCSV } from '../lib/csv';
 import { useAuth } from '../auth';
+import { DEFAULT_STATUS_FRAMEWORK } from '../platform/statusFramework';
 
 export default function Accounts() {
   const { user } = useAuth();
@@ -28,11 +29,12 @@ export default function Accounts() {
   const [renewalFrom, setRenewalFrom] = useState('');
   const [renewalTo, setRenewalTo] = useState('');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
+  const [statusFramework, setStatusFramework] = useState(DEFAULT_STATUS_FRAMEWORK);
   const [formData, setFormData] = useState({
     name: '',
     tier: 'gold',
     status: 'live',
-    onboardingStage: 'kickoff pending',
+    onboardingStage: 'not started',
     riskStatus: 'healthy',
     expansionStatus: 'no opportunity',
     expansionType: '',
@@ -92,6 +94,14 @@ export default function Accounts() {
         })
         .catch(err => console.error('Error fetching CSMs:', err));
     }
+    fetch('/api/status-framework')
+      .then(res => res.json())
+      .then(data => {
+        if (data?.lifecycleStages && data?.healthStatuses && data?.onboardingStatuses) {
+          setStatusFramework(data);
+        }
+      })
+      .catch(err => console.error('Error fetching status framework:', err));
   }, [user, refreshKey]);
 
   useEffect(() => {
@@ -258,7 +268,7 @@ export default function Accounts() {
           name: '',
           tier: 'gold',
           status: 'live',
-          onboardingStage: 'kickoff pending',
+          onboardingStage: 'not started',
           riskStatus: 'healthy',
           expansionStatus: 'no opportunity',
           expansionType: '',
@@ -528,34 +538,31 @@ export default function Accounts() {
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Status</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Lifecycle Stage</label>
                 <select
                   value={formData.status}
                   onChange={e => setFormData({ ...formData, status: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 >
-                  <option value="onboarding">onboarding</option>
-                  <option value="live">live</option>
-                  <option value="churned">churned</option>
-                  <option value="closed">closed</option>
+                  {statusFramework.lifecycleStages.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Onboarding Stage</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Onboarding Status</label>
                 <select value={formData.onboardingStage} onChange={e => setFormData({ ...formData, onboardingStage: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
-                  <option value="kickoff pending">kickoff pending</option>
-                  <option value="kickoff completed">kickoff completed</option>
-                  <option value="onboarding in progress">onboarding in progress</option>
-                  <option value="phase 1 live">phase 1 live</option>
-                  <option value="phase 2 live">phase 2 live</option>
+                  {statusFramework.onboardingStatuses.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Risk Status</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Health Status</label>
                 <select value={formData.riskStatus} onChange={e => setFormData({ ...formData, riskStatus: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
-                  <option value="healthy">healthy</option>
-                  <option value="at risk">at risk</option>
-                  <option value="critical">critical</option>
+                  {statusFramework.healthStatuses.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">

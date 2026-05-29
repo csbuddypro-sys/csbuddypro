@@ -14,6 +14,7 @@ import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { recalculateHealthScores } from "./src/services/healthService";
+import { DEFAULT_STATUS_FRAMEWORK, statusValues, toStatusOptions } from "./src/platform/statusFramework";
 
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
 const HOST = process.env.HOST || "0.0.0.0";
@@ -75,14 +76,30 @@ async function startServer() {
   const normalizeLifecycleStatus = (status: any) => {
     const v = String(status || '').trim().toLowerCase();
     if (['kick-off not started', 'kickoff pending', 'onboarding started', 'onboarding', 'onboarding in progress'].includes(v)) return 'onboarding';
+    if (['contract signed', 'contract_signed', 'signed'].includes(v)) return 'contract signed';
     if (['live', 'active', 'phase 1 live', 'phase 2 live'].includes(v)) return 'live';
+    if (['renewal', 'renewal due'].includes(v)) return 'renewal due';
     if (['churned', 'churn'].includes(v)) return 'churned';
-    if (['closed', 'offboarded', 'offboarded_closed'].includes(v)) return 'closed';
+    if (['closed', 'offboarded', 'offboarded_closed'].includes(v)) return 'churned';
     return v || 'onboarding';
   };
-  const ALLOWED_ACCOUNT_STATUSES = ['onboarding', 'live', 'churned', 'closed'];
-  const ALLOWED_ONBOARDING_STAGES = ['kickoff pending', 'kickoff completed', 'onboarding in progress', 'phase 1 live', 'phase 2 live'];
-  const ALLOWED_RISK_STATUSES = ['healthy', 'at risk', 'critical'];
+  const normalizeOnboardingStatus = (status: any) => {
+    const v = normalizeStatus(status);
+    if (['kickoff pending', 'kick-off not started'].includes(v)) return 'not started';
+    if (['kickoff completed'].includes(v)) return 'planning';
+    if (['onboarding in progress', 'phase 1 live'].includes(v)) return 'implementation';
+    if (['phase 2 live'].includes(v)) return 'go live';
+    return v || 'not started';
+  };
+  const normalizeHealthStatus = (status: any) => {
+    const v = normalizeStatus(status);
+    if (['warning', 'needs-attention', 'needs_attention'].includes(v)) return 'needs attention';
+    if (['at-risk', 'atrisk'].includes(v)) return 'at risk';
+    return v || 'healthy';
+  };
+  const ALLOWED_ACCOUNT_STATUSES = statusValues(DEFAULT_STATUS_FRAMEWORK.lifecycleStages);
+  const ALLOWED_ONBOARDING_STAGES = statusValues(DEFAULT_STATUS_FRAMEWORK.onboardingStatuses);
+  const ALLOWED_RISK_STATUSES = statusValues(DEFAULT_STATUS_FRAMEWORK.healthStatuses);
   const ALLOWED_EXPANSION_STATUSES = ['no opportunity', 'identified', 'pitching', 'negotiation', 'closed won', 'closed lost'];
   const ALLOWED_EXPANSION_TYPES = ['upsell', 'cross-sell'];
   const ALLOWED_BILLING_CYCLES = ['monthly', 'quarterly', 'half_yearly', 'annually'];
@@ -95,7 +112,54 @@ async function startServer() {
     if (['annually', 'annual', 'yearly'].includes(raw)) return 'annually';
     return raw;
   };
-  const isValidAccountStatus = (status: any) => ALLOWED_ACCOUNT_STATUSES.includes(normalizeStatus(status));
+  const isValidAccountStatus = (status: any) => ALLOWED_ACCOUNT_STATUSES.includes(normalizeLifecycleStatus(status));
+
+  const normalizeAssignmentRole = (role: any) => {
+    const value = String(role || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+    if (value === 'payroll' || value === 'payroll csm' || value === 'payroll csa' || value === 'secondary csa 2' || value === 'secondary csm 2' || value === 'secondary 2') return 'secondary2';
+    if (value === 'secondary2') return 'secondary2';
+    if (value === 'primary' || value === 'secondary') return value;
+    return value;
+  };
+
+  const assignmentRoleAliases = (role: any) => {
+    const normalized = normalizeAssignmentRole(role);
+    return normalized === 'secondary2' ? ['secondary2', 'payroll'] : [normalized];
+  };
+
+  const displayAssignmentRole = (role: any) => {
+    const normalized = normalizeAssignmentRole(role);
+    if (normalized === 'primary') return 'Primary';
+    if (normalized === 'secondary') return 'Secondary';
+    if (normalized === 'secondary2') return 'Secondary CSA 2';
+    return String(role || '').trim();
+  };
+
+
+  const parseConfiguredStatusValues = (raw: any) => {
+    if (!raw) return [] as string[];
+    try {
+      const parsed = JSON.parse(String(raw));
+      if (Array.isArray(parsed)) return parsed.map((item) => normalizeStatus(item)).filter(Boolean);
+    } catch {
+      // Fall through to comma-separated parsing.
+    }
+    return String(raw).split(',').map((item) => normalizeStatus(item)).filter(Boolean);
+  };
+
+  const getAllowedStatusValues = async (fieldKey: string, defaults: string[]) => {
+    try {
+      const [field] = await db.select().from(fieldConfig).where(and(
+        eq(fieldConfig.fieldKey, fieldKey),
+        eq(fieldConfig.section, 'accounts'),
+        eq(fieldConfig.isActive, true),
+      )).limit(1);
+      const configured = parseConfiguredStatusValues(field?.dropdownOptions);
+      return configured.length > 0 ? configured : defaults;
+    } catch {
+      return defaults;
+    }
+  };
 
   const computeQuarter = (dateValue: Date | string) => {
     const d = new Date(dateValue);
@@ -1237,6 +1301,34 @@ async function startServer() {
     }
   });
 
+
+  app.get("/api/status-framework", authenticate, async (_req, res) => {
+    try {
+      const rows = await db.select().from(fieldConfig)
+        .where(and(eq(fieldConfig.section, 'accounts'), eq(fieldConfig.isActive, true)));
+      const optionsFor = (fieldKey: string, defaults: any[]) => {
+        const row = rows.find((field: any) => field.fieldKey === fieldKey);
+        if (!row?.dropdownOptions) return defaults;
+        try {
+          const parsed = JSON.parse(row.dropdownOptions);
+          if (Array.isArray(parsed)) return toStatusOptions(parsed, defaults);
+        } catch {
+          return toStatusOptions(String(row.dropdownOptions).split(','), defaults);
+        }
+        return defaults;
+      };
+      res.json({
+        lifecycleStages: optionsFor('lifecycleStage', DEFAULT_STATUS_FRAMEWORK.lifecycleStages),
+        healthStatuses: optionsFor('riskStatus', DEFAULT_STATUS_FRAMEWORK.healthStatuses),
+        onboardingStatuses: optionsFor('onboardingStage', DEFAULT_STATUS_FRAMEWORK.onboardingStatuses),
+        renewalStatuses: optionsFor('renewalStage', DEFAULT_STATUS_FRAMEWORK.renewalStatuses),
+      });
+    } catch (err) {
+      console.error('Error fetching status framework:', err);
+      res.json(DEFAULT_STATUS_FRAMEWORK);
+    }
+  });
+
   const readCurrencySettings = async () => {
     const [cfg] = await db.select().from(settings).orderBy(desc(settings.updatedAt)).limit(1);
     if (!cfg) return { currencyCode: 'USD', currencySymbol: '$' };
@@ -1569,8 +1661,8 @@ async function startServer() {
         ...acc,
         lifecycleStage: normalizeLifecycleStatus(acc.lifecycleStage || acc.status),
         status: normalizeLifecycleStatus(acc.lifecycleStage || acc.status),
-        onboardingStage: normalizeStatus(acc.onboardingStage || (normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
-        riskStatus: normalizeStatus(acc.riskStatus || (normalizeStatus(acc.lifecycleStage || acc.status) === 'at risk' ? 'at risk' : normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'churned' ? 'critical' : 'healthy')),
+        onboardingStage: normalizeOnboardingStatus(acc.onboardingStage || (normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'onboarding' ? 'not started' : 'completed')),
+        riskStatus: normalizeHealthStatus(acc.riskStatus || (normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'churned' ? 'critical' : 'healthy')),
         tier: normalizeAccountTier(acc.tier),
         expansionStatus: normalizeStatus(acc.expansionStatus || 'no opportunity'),
         expansionType: acc.expansionType ? normalizeStatus(acc.expansionType) : '',
@@ -1587,20 +1679,23 @@ async function startServer() {
     data.tier = normalizeAccountTier(data.tier);
     data.lifecycleStage = normalizeLifecycleStatus(data.lifecycleStage || data.status || "onboarding");
     data.status = data.lifecycleStage;
-    data.onboardingStage = normalizeStatus(data.onboardingStage || "kickoff pending");
-    data.riskStatus = normalizeStatus(data.riskStatus || (data.lifecycleStage === "churned" ? "critical" : "healthy"));
+    data.onboardingStage = normalizeOnboardingStatus(data.onboardingStage || "not started");
+    data.riskStatus = normalizeHealthStatus(data.riskStatus || (data.lifecycleStage === "churned" ? "critical" : "healthy"));
     data.expansionStatus = normalizeStatus(data.expansionStatus || "no opportunity");
     data.expansionType = data.expansionType ? normalizeStatus(data.expansionType) : null;
     data.billingCycle = normalizeBillingCycle(data.billingCycle);
 
-    if (!isValidAccountStatus(data.lifecycleStage)) {
-      return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(", ")}` });
+    const allowedLifecycleStages = await getAllowedStatusValues('lifecycleStage', ALLOWED_ACCOUNT_STATUSES);
+    const allowedOnboardingStatuses = await getAllowedStatusValues('onboardingStage', ALLOWED_ONBOARDING_STAGES);
+    const allowedHealthStatuses = await getAllowedStatusValues('riskStatus', ALLOWED_RISK_STATUSES);
+    if (!allowedLifecycleStages.includes(data.lifecycleStage)) {
+      return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${allowedLifecycleStages.join(", ")}` });
     }
-    if (!ALLOWED_ONBOARDING_STAGES.includes(data.onboardingStage)) {
-      return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${ALLOWED_ONBOARDING_STAGES.join(", ")}` });
+    if (!allowedOnboardingStatuses.includes(data.onboardingStage)) {
+      return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${allowedOnboardingStatuses.join(", ")}` });
     }
-    if (!ALLOWED_RISK_STATUSES.includes(data.riskStatus)) {
-      return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${ALLOWED_RISK_STATUSES.join(", ")}` });
+    if (!allowedHealthStatuses.includes(data.riskStatus)) {
+      return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${allowedHealthStatuses.join(", ")}` });
     }
     if (!ALLOWED_EXPANSION_STATUSES.includes(data.expansionStatus)) {
       return res.status(400).json({ error: `Invalid expansionStatus. Allowed: ${ALLOWED_EXPANSION_STATUSES.join(", ")}` });
@@ -1653,13 +1748,13 @@ async function startServer() {
 
       const headers = [
         "ID (Optional for update)",
-        "Organization Name", "Status", "Category", "ARR", "MRR",
+        "Organization Name", "Lifecycle Stage", "Health Status", "Onboarding Status", "Category", "ARR", "MRR",
         "Location", "Total Employees", "Billing Cycle",
         "Contract Signed Date", "Payment Received Date",
         "Subscription Started On", "Anticipated Go Live Date",
         "Subscription Renewal On", "Agreement Doc URL", "PH Sales Contact",
         "Modules Purchased", "Modules Not Adopted", "Modules Not Adopted Reason", "Notes",
-        "Primary CSM Email", "Secondary CSM Email", "Payroll CSM Email",
+        "Primary CSM Email", "Secondary CSM Email", "Secondary CSA 2 Email",
         "Decision Maker Name", "Decision Maker Email", "Decision Maker Phone", "Decision Maker Designation",
         "Champion Name", "Champion Email", "Champion Phone", "Champion Designation",
         "Billing Contact Name", "Billing Contact Email", "Billing Contact Phone", "Billing Contact Designation",
@@ -1667,7 +1762,7 @@ async function startServer() {
         ...customFields.map((f) => `Custom: ${f.fieldLabel}`),
       ];
       const sampleRow = [
-        "", "Acme Corp", "active", "Gold", "120000", "10000",
+        "", "Acme Corp", "live", "healthy", "completed", "Gold", "120000", "10000",
         "Mumbai, India", "500", "Yearly",
         "2025-01-15", "2025-01-20", "2025-02-01", "2025-03-01",
         "2026-01-31", "https://drive.google.com/sample", "John Sales",
@@ -1748,8 +1843,8 @@ async function startServer() {
             name:                    orgName,
             lifecycleStage:          normalizedLifecycle,
             status:                  normalizedLifecycle,
-            onboardingStage:         normalizeStatus(row['Onboarding Stage'] || (normalizedLifecycle === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
-            riskStatus:              legacyStatus === 'at risk' ? 'at risk' : (normalizedLifecycle === 'churned' ? 'critical' : 'healthy'),
+            onboardingStage:         normalizeOnboardingStatus(row['Onboarding Status'] || row['Onboarding Stage'] || (normalizedLifecycle === 'onboarding' ? 'not started' : 'completed')),
+            riskStatus:              normalizeHealthStatus(row['Health Status'] || row['Risk Status'] || (legacyStatus === 'at risk' ? 'at risk' : (normalizedLifecycle === 'churned' ? 'critical' : 'healthy'))),
             tier:                    normalizeAccountTier(row['Category'] || 'Bronze'),
             expansionStatus:         normalizeStatus(row['Expansion Status'] || 'no opportunity'),
             expansionType:           row['Expansion Type'] ? normalizeStatus(row['Expansion Type']) : null,
@@ -1776,7 +1871,7 @@ async function startServer() {
             throw new Error(`Invalid status value "${row['Status']}"`);
           }
           if (accountData.billingCycle && !ALLOWED_BILLING_CYCLES.includes(accountData.billingCycle)) throw new Error(`Invalid billing cycle "${row['Billing Cycle']}"`);
-          if (!ALLOWED_ONBOARDING_STAGES.includes(accountData.onboardingStage)) throw new Error(`Invalid onboarding stage "${row['Onboarding Stage']}"`);
+          if (!ALLOWED_ONBOARDING_STAGES.includes(accountData.onboardingStage)) throw new Error(`Invalid onboarding status "${row['Onboarding Status'] || row['Onboarding Stage']}"`);
           if (!ALLOWED_RISK_STATUSES.includes(accountData.riskStatus)) throw new Error(`Invalid risk status "${accountData.riskStatus}"`);
           if (!ALLOWED_EXPANSION_STATUSES.includes(accountData.expansionStatus)) throw new Error(`Invalid expansion status "${row['Expansion Status']}"`);
           if (accountData.expansionType && !ALLOWED_EXPANSION_TYPES.includes(accountData.expansionType)) throw new Error(`Invalid expansion type "${row['Expansion Type']}"`);
@@ -1819,7 +1914,7 @@ async function startServer() {
           const csmRoles = [
             { col: 'Primary CSM Email',   role: 'primary' },
             { col: 'Secondary CSM Email', role: 'secondary' },
-            { col: 'Payroll CSM Email',   role: 'payroll' },
+            { col: 'Secondary CSA 2 Email', role: 'secondary2' },
           ];
           for (const { col, role } of csmRoles) {
             const email = row[col];
@@ -1828,9 +1923,9 @@ async function startServer() {
             if (!csm) continue;
             await db.update(accountAssignments)
               .set({ isActive: false })
-              .where(and(eq(accountAssignments.accountId, accountId), eq(accountAssignments.roleType, role)));
+              .where(and(eq(accountAssignments.accountId, accountId), inArray(accountAssignments.roleType, assignmentRoleAliases(role))));
             await db.insert(accountAssignments).values({
-              id: crypto.randomUUID(), accountId, csmId: csm.id, roleType: role,
+              id: crypto.randomUUID(), accountId, csmId: csm.id, roleType: normalizeAssignmentRole(role),
               assignedBy: (req as any).user.id, assignedAt: new Date(), isActive: true,
             });
           }
@@ -1909,7 +2004,7 @@ async function startServer() {
         lifecycleStage: normalizeLifecycleStatus(account.lifecycleStage || account.status),
         status: normalizeLifecycleStatus(account.lifecycleStage || account.status),
         onboardingStage: normalizeStatus(account.onboardingStage || (normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'onboarding' ? 'kickoff pending' : 'phase 1 live')),
-        riskStatus: normalizeStatus(account.riskStatus || (normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'churned' ? 'critical' : 'healthy')),
+        riskStatus: normalizeHealthStatus(account.riskStatus || (normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'churned' ? 'critical' : 'healthy')),
         tier: normalizeAccountTier(account.tier),
         expansionStatus: normalizeStatus(account.expansionStatus || 'no opportunity'),
         expansionType: account.expansionType ? normalizeStatus(account.expansionType) : '',
@@ -1992,7 +2087,7 @@ async function startServer() {
     }
   });
 
-  // ✅ UPDATED: Secondary CSM blocked from editing; Payroll CSM can edit
+  // Secondary CSA cannot edit; Primary and Secondary CSA 2 can edit.
   app.patch("/api/accounts/:id", authenticate, async (req, res) => {
     const accountId = req.params.id;
     const updates = req.body;
@@ -2042,17 +2137,20 @@ async function startServer() {
         const normalizedLifecycle = normalizeLifecycleStatus(updateData.lifecycleStage ?? updateData.status);
         updateData.lifecycleStage = normalizedLifecycle;
         updateData.status = normalizedLifecycle;
-        if (!isValidAccountStatus(normalizedLifecycle)) {
-          return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${ALLOWED_ACCOUNT_STATUSES.join(', ')}` });
+        const allowedLifecycleStages = await getAllowedStatusValues('lifecycleStage', ALLOWED_ACCOUNT_STATUSES);
+        if (!allowedLifecycleStages.includes(normalizedLifecycle)) {
+          return res.status(400).json({ error: `Invalid lifecycleStage. Allowed: ${allowedLifecycleStages.join(', ')}` });
         }
       }
       if (updateData.onboardingStage !== undefined) {
-        updateData.onboardingStage = normalizeStatus(updateData.onboardingStage);
-        if (!ALLOWED_ONBOARDING_STAGES.includes(updateData.onboardingStage)) return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${ALLOWED_ONBOARDING_STAGES.join(', ')}` });
+        updateData.onboardingStage = normalizeOnboardingStatus(updateData.onboardingStage);
+        const allowedOnboardingStatuses = await getAllowedStatusValues('onboardingStage', ALLOWED_ONBOARDING_STAGES);
+        if (!allowedOnboardingStatuses.includes(updateData.onboardingStage)) return res.status(400).json({ error: `Invalid onboardingStage. Allowed: ${allowedOnboardingStatuses.join(', ')}` });
       }
       if (updateData.riskStatus !== undefined) {
-        updateData.riskStatus = normalizeStatus(updateData.riskStatus);
-        if (!ALLOWED_RISK_STATUSES.includes(updateData.riskStatus)) return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${ALLOWED_RISK_STATUSES.join(', ')}` });
+        updateData.riskStatus = normalizeHealthStatus(updateData.riskStatus);
+        const allowedHealthStatuses = await getAllowedStatusValues('riskStatus', ALLOWED_RISK_STATUSES);
+        if (!allowedHealthStatuses.includes(updateData.riskStatus)) return res.status(400).json({ error: `Invalid riskStatus. Allowed: ${allowedHealthStatuses.join(', ')}` });
       }
       if (updateData.expansionStatus !== undefined) {
         updateData.expansionStatus = normalizeStatus(updateData.expansionStatus);
@@ -2106,6 +2204,24 @@ async function startServer() {
           updatedBy: user?.id || null,
           createdAt: new Date(),
         });
+      }
+
+      if (updateData.onboardingStage !== undefined || updateData.anticipatedGoLiveDate !== undefined) {
+        const [existingOnboarding] = await db.select().from(onboarding).where(eq(onboarding.accountId, accountId)).limit(1);
+        const onboardingPatch: any = {
+          stage: updateData.onboardingStage ?? existingOnboarding?.stage ?? 'not started',
+        };
+        if (updateData.anticipatedGoLiveDate !== undefined) onboardingPatch.targetGoLive = updateData.anticipatedGoLiveDate;
+        if (existingOnboarding) {
+          await db.update(onboarding).set(onboardingPatch).where(eq(onboarding.id, existingOnboarding.id));
+        } else if (updateData.onboardingStage !== undefined) {
+          await db.insert(onboarding).values({
+            id: crypto.randomUUID(),
+            accountId,
+            stage: updateData.onboardingStage,
+            targetGoLive: updateData.anticipatedGoLiveDate || null,
+          });
+        }
       }
 
       const nextHealth = await recomputeAndPersistHealth(accountId, 'account_update', user?.id);
@@ -2240,7 +2356,7 @@ async function startServer() {
       .from(accountAssignments)
       .leftJoin(users, eq(accountAssignments.csmId, users.id))
       .where(and(eq(accountAssignments.accountId, req.params.id), eq(accountAssignments.isActive, true)));
-      res.json(result);
+      res.json(result.map((row: any) => ({ ...row, roleType: normalizeAssignmentRole(row.roleType), roleLabel: displayAssignmentRole(row.roleType) })));
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch assignments" });
     }
@@ -2248,14 +2364,14 @@ async function startServer() {
 
   app.patch("/api/accounts/:id/assignments", authenticate, async (req, res) => {
     const { roleType, csmId, phone } = req.body;
-    const normalizedRoleType = String(roleType || '').toLowerCase();
+    const normalizedRoleType = normalizeAssignmentRole(roleType);
     const accountId = req.params.id;
     try {
       const [existing] = await db.select()
         .from(accountAssignments)
         .where(and(
           eq(accountAssignments.accountId, accountId),
-          eq(accountAssignments.roleType, normalizedRoleType),
+          inArray(accountAssignments.roleType, assignmentRoleAliases(normalizedRoleType)),
           eq(accountAssignments.isActive, true)
         ));
 

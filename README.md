@@ -55,10 +55,13 @@ npm run dev
 
 See `docs/local-development.md`.
 
+## Customer Success Status Framework
+Lifecycle, health, onboarding, and renewal statuses are centralized through `/api/status-framework` with defaults and Field Config overrides. See `docs/status-framework.md`.
+
 ## Module System
 Modules live in `/modules/*` and include metadata, versioning, permissions, migrations, backend/frontend contract placeholders.
 
-See `docs/module-development.md`.
+See `docs/module-development.md`. Phase 2/3 scaffolds are also documented in `docs/api-management.md` and `docs/knowledge-base-modernization.md`.
 
 ## Plugin System
 Plugins live in `/plugins/*` and can be enabled/disabled independently via registry + environment flags.

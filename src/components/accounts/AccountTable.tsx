@@ -104,11 +104,21 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
     }
   };
 
+  const getRoleLabel = (role: string) => {
+    if (role === 'primary') return 'Primary';
+    if (role === 'secondary') return 'Secondary';
+    if (role === 'secondary2') return 'Secondary CSA 2';
+    return role;
+  };
+
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case 'primary':
       case 'Primary': return 'bg-primary/10 text-primary border-primary/20';
+      case 'secondary':
       case 'Secondary': return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'Payroll': return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'Secondary CSA 2':
+      case 'secondary2': return 'bg-purple-100 text-purple-800 border-purple-200';
       default: return 'bg-zinc-100 text-zinc-800 border-zinc-200';
     }
   };
@@ -128,7 +138,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
             <span className="font-semibold text-zinc-900">{account.name}</span>
             {account.csmRole && (
               <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${getRoleBadge(account.csmRole)}`}>
-                {account.csmRole}
+                {getRoleLabel(account.csmRole)}
               </span>
             )}
           </div>
