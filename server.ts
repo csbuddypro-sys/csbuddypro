@@ -9,13 +9,14 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
   portalUsers, supportTickets, portalQuickLinks, aiConfig, supportTicketComments, contactAuditLogs, accountAuditLogs,
-  offboardingRecords, settings } from './src/db/schema';
+  offboardingRecords, settings, dropdownTypes, dropdownValues } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { createHash, randomBytes } from "crypto";
 import { recalculateHealthScores } from "./src/services/healthService";
 import { DEFAULT_STATUS_FRAMEWORK, statusValues, toStatusOptions } from "./src/platform/statusFramework";
+import { MASTER_DATA_TYPES, MASTER_DATA_VALUES } from "./src/platform/masterData";
 
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || "super-secret-key";
 const HOST = process.env.HOST || "0.0.0.0";
@@ -149,6 +150,17 @@ async function startServer() {
   };
 
   const getAllowedStatusValues = async (fieldKey: string, defaults: string[]) => {
+    const masterTypeByField: Record<string, string> = {
+      lifecycleStage: 'account.lifecycle_stage',
+      onboardingStage: 'account.onboarding_status',
+      riskStatus: 'account.health_status',
+      renewalStage: 'account.renewal_status',
+    };
+    const masterType = masterTypeByField[fieldKey];
+    if (masterType) {
+      const masterValues = await loadMasterDataValues({ typeKey: masterType, activeOnly: true });
+      if (masterValues.length > 0) return masterValues.map((value: any) => normalizeStatus(value.name));
+    }
     try {
       const [field] = await db.select().from(fieldConfig).where(and(
         eq(fieldConfig.fieldKey, fieldKey),
@@ -160,6 +172,87 @@ async function startServer() {
     } catch {
       return defaults;
     }
+  };
+
+
+  const masterDataFallbackTypes = () => MASTER_DATA_TYPES.map((type, index) => ({
+    id: `seed-${type.key}`,
+    key: type.key,
+    name: type.name,
+    module: type.module,
+    description: type.description,
+    active: true,
+    sortOrder: index + 1,
+  }));
+
+  const masterDataFallbackValues = (typeKey?: string) => {
+    const typeSeeds = masterDataFallbackTypes();
+    const valuesByName = new Map<string, any>();
+    const rows = MASTER_DATA_VALUES
+      .filter((value) => !typeKey || value.typeKey === typeKey)
+      .map((value, index) => {
+        const type = typeSeeds.find((item) => item.key === value.typeKey);
+        const row = {
+          id: `seed-${value.typeKey}-${value.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          dropdownTypeId: type?.id || `seed-${value.typeKey}`,
+          dropdownTypeKey: value.typeKey,
+          dropdownTypeName: type?.name || value.typeKey,
+          parentId: null as string | null,
+          parentName: value.parentName || null,
+          name: value.name,
+          description: value.description || '',
+          sortOrder: value.sortOrder ?? index + 1,
+          active: true,
+        };
+        valuesByName.set(`${value.typeKey}:${value.name}`, row);
+        return row;
+      });
+    return rows.map((row) => ({
+      ...row,
+      parentId: row.parentName ? valuesByName.get(`${row.dropdownTypeKey.replace('subcategory', 'category').replace('section', 'subcategory')}:${row.parentName}`)?.id || null : null,
+    }));
+  };
+
+  const loadMasterDataTypes = async (module?: string, activeOnly = false) => {
+    try {
+      const rows = await db.select().from(dropdownTypes).orderBy(dropdownTypes.module, dropdownTypes.name);
+      let result = rows;
+      if (module) result = result.filter((row: any) => row.module === module);
+      if (activeOnly) result = result.filter((row: any) => row.active);
+      return result.length ? result : masterDataFallbackTypes().filter((row) => (!module || row.module === module) && (!activeOnly || row.active));
+    } catch {
+      return masterDataFallbackTypes().filter((row) => (!module || row.module === module) && (!activeOnly || row.active));
+    }
+  };
+
+  const loadMasterDataValues = async ({ typeKey, parentId, activeOnly = false }: { typeKey?: string; parentId?: string | null; activeOnly?: boolean } = {}) => {
+    try {
+      const typeRows = await db.select().from(dropdownTypes);
+      const valueRows = await db.select().from(dropdownValues).orderBy(dropdownValues.sortOrder, dropdownValues.name);
+      const typeMap = new Map(typeRows.map((type: any) => [type.id, type]));
+      const valueMap = new Map(valueRows.map((value: any) => [value.id, value]));
+      let result = valueRows.map((value: any) => {
+        const type = typeMap.get(value.dropdownTypeId) as any;
+        const parent = value.parentId ? valueMap.get(value.parentId) as any : null;
+        return {
+          ...value,
+          dropdownTypeKey: type?.key,
+          dropdownTypeName: type?.name,
+          parentName: parent?.name || null,
+        };
+      });
+      if (typeKey) result = result.filter((row: any) => row.dropdownTypeKey === typeKey);
+      if (parentId !== undefined) result = result.filter((row: any) => (parentId ? row.parentId === parentId : !row.parentId));
+      if (activeOnly) result = result.filter((row: any) => row.active);
+      return result.length ? result : masterDataFallbackValues(typeKey).filter((row) => (parentId !== undefined ? (parentId ? row.parentId === parentId : !row.parentId) : true) && (!activeOnly || row.active));
+    } catch {
+      return masterDataFallbackValues(typeKey).filter((row) => (parentId !== undefined ? (parentId ? row.parentId === parentId : !row.parentId) : true) && (!activeOnly || row.active));
+    }
+  };
+
+  const masterDataOptionsFor = async (typeKey: string) => {
+    const values = await loadMasterDataValues({ typeKey, activeOnly: true });
+    return values.map((value: any) => ({ value: normalizeStatus(value.name), label: value.name }));
   };
 
   const computeQuarter = (dateValue: Date | string) => {
@@ -1309,28 +1402,188 @@ async function startServer() {
 
   app.get("/api/status-framework", authenticate, async (_req, res) => {
     try {
-      const rows = await db.select().from(fieldConfig)
-        .where(and(eq(fieldConfig.section, 'accounts'), eq(fieldConfig.isActive, true)));
-      const optionsFor = (fieldKey: string, defaults: any[]) => {
-        const row = rows.find((field: any) => field.fieldKey === fieldKey);
-        if (!row?.dropdownOptions) return defaults;
-        try {
-          const parsed = JSON.parse(row.dropdownOptions);
-          if (Array.isArray(parsed)) return toStatusOptions(parsed, defaults);
-        } catch {
-          return toStatusOptions(String(row.dropdownOptions).split(','), defaults);
-        }
-        return defaults;
+      const optionsFor = async (typeKey: string, defaults: any[]) => {
+        const masterOptions = await masterDataOptionsFor(typeKey);
+        return masterOptions.length > 0 ? masterOptions : defaults;
       };
       res.json({
-        lifecycleStages: optionsFor('lifecycleStage', DEFAULT_STATUS_FRAMEWORK.lifecycleStages),
-        healthStatuses: optionsFor('riskStatus', DEFAULT_STATUS_FRAMEWORK.healthStatuses),
-        onboardingStatuses: optionsFor('onboardingStage', DEFAULT_STATUS_FRAMEWORK.onboardingStatuses),
-        renewalStatuses: optionsFor('renewalStage', DEFAULT_STATUS_FRAMEWORK.renewalStatuses),
+        lifecycleStages: await optionsFor('account.lifecycle_stage', DEFAULT_STATUS_FRAMEWORK.lifecycleStages),
+        healthStatuses: await optionsFor('account.health_status', DEFAULT_STATUS_FRAMEWORK.healthStatuses),
+        onboardingStatuses: await optionsFor('account.onboarding_status', DEFAULT_STATUS_FRAMEWORK.onboardingStatuses),
+        renewalStatuses: await optionsFor('account.renewal_status', DEFAULT_STATUS_FRAMEWORK.renewalStatuses),
       });
     } catch (err) {
       console.error('Error fetching status framework:', err);
       res.json(DEFAULT_STATUS_FRAMEWORK);
+    }
+  });
+
+  app.get('/api/master-data/types', authenticate, async (req, res) => {
+    try {
+      const moduleName = req.query.module ? String(req.query.module) : undefined;
+      const activeOnly = String(req.query.active || 'false') === 'true';
+      res.json(await loadMasterDataTypes(moduleName, activeOnly));
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch master data types' });
+    }
+  });
+
+  app.post('/api/master-data/types', authenticate, isAdmin, async (req, res) => {
+    try {
+      const { key, name, module, description, active } = req.body || {};
+      if (!key || !name || !module) return res.status(400).json({ error: 'key, name and module are required' });
+      const [row] = await db.insert(dropdownTypes).values({
+        id: crypto.randomUUID(),
+        key: String(key).trim(),
+        name: String(name).trim(),
+        module: String(module).trim(),
+        description: description ? String(description).trim() : null,
+        active: active !== false,
+        createdBy: (req as any).user.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      res.status(201).json(row);
+    } catch (err) {
+      console.error('Error creating master data type:', err);
+      res.status(500).json({ error: 'Failed to create master data type' });
+    }
+  });
+
+
+  app.post('/api/master-data/seed', authenticate, isAdmin, async (req, res) => {
+    try {
+      const typeByKey = new Map<string, any>();
+      for (const seed of MASTER_DATA_TYPES) {
+        const [existing] = await db.select().from(dropdownTypes).where(eq(dropdownTypes.key, seed.key)).limit(1);
+        if (existing) {
+          typeByKey.set(seed.key, existing);
+          continue;
+        }
+        const [created] = await db.insert(dropdownTypes).values({
+          id: crypto.randomUUID(),
+          key: seed.key,
+          name: seed.name,
+          module: seed.module,
+          description: seed.description,
+          active: true,
+          createdBy: (req as any).user.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }).returning();
+        typeByKey.set(seed.key, created);
+      }
+
+      const createdValues: any[] = [];
+      for (const seed of MASTER_DATA_VALUES) {
+        const type = typeByKey.get(seed.typeKey);
+        if (!type) continue;
+        const parentTypeKey = seed.typeKey.replace('subcategory', 'category').replace('section', 'subcategory');
+        let parentId: string | null = null;
+        if (seed.parentName) {
+          const parentType = typeByKey.get(parentTypeKey);
+          if (parentType) {
+            const [parent] = await db.select().from(dropdownValues).where(and(
+              eq(dropdownValues.dropdownTypeId, parentType.id),
+              eq(dropdownValues.name, seed.parentName),
+            )).limit(1);
+            parentId = parent?.id || null;
+          }
+        }
+        const [existing] = await db.select().from(dropdownValues).where(and(
+          eq(dropdownValues.dropdownTypeId, type.id),
+          eq(dropdownValues.name, seed.name),
+        )).limit(1);
+        if (existing) continue;
+        const [created] = await db.insert(dropdownValues).values({
+          id: crypto.randomUUID(),
+          dropdownTypeId: type.id,
+          parentId,
+          name: seed.name,
+          description: seed.description || null,
+          sortOrder: seed.sortOrder || 0,
+          active: true,
+          createdBy: (req as any).user.id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }).returning();
+        createdValues.push(created);
+      }
+      res.json({ success: true, types: typeByKey.size, valuesCreated: createdValues.length });
+    } catch (err) {
+      console.error('Error seeding master data:', err);
+      res.status(500).json({ error: 'Failed to seed master data. Ensure dropdown_types/dropdown_values tables exist.' });
+    }
+  });
+
+  app.get('/api/master-data/values', authenticate, async (req, res) => {
+    try {
+      res.json(await loadMasterDataValues({
+        typeKey: req.query.typeKey ? String(req.query.typeKey) : undefined,
+        parentId: req.query.parentId !== undefined ? String(req.query.parentId || '') || null : undefined,
+        activeOnly: String(req.query.active || 'false') === 'true',
+      }));
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch master data values' });
+    }
+  });
+
+  app.post('/api/master-data/values', authenticate, isAdmin, async (req, res) => {
+    try {
+      const { typeKey, dropdownTypeId, parentId, name, description, sortOrder, active } = req.body || {};
+      if (!name || (!typeKey && !dropdownTypeId)) return res.status(400).json({ error: 'name and typeKey/dropdownTypeId are required' });
+      let resolvedTypeId = dropdownTypeId;
+      if (!resolvedTypeId) {
+        const [type] = await db.select().from(dropdownTypes).where(eq(dropdownTypes.key, String(typeKey))).limit(1);
+        if (!type) return res.status(400).json({ error: 'Unknown dropdown type' });
+        resolvedTypeId = type.id;
+      }
+      const [row] = await db.insert(dropdownValues).values({
+        id: crypto.randomUUID(),
+        dropdownTypeId: resolvedTypeId,
+        parentId: parentId || null,
+        name: String(name).trim(),
+        description: description ? String(description).trim() : null,
+        sortOrder: Number(sortOrder || 0),
+        active: active !== false,
+        createdBy: (req as any).user.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }).returning();
+      res.status(201).json(row);
+    } catch (err) {
+      console.error('Error creating master data value:', err);
+      res.status(500).json({ error: 'Failed to create master data value' });
+    }
+  });
+
+  app.put('/api/master-data/values/:id', authenticate, isAdmin, async (req, res) => {
+    try {
+      const { parentId, name, description, sortOrder, active } = req.body || {};
+      const [row] = await db.update(dropdownValues).set({
+        parentId: parentId === undefined ? undefined : parentId || null,
+        name: name !== undefined ? String(name).trim() : undefined,
+        description: description !== undefined ? String(description || '').trim() : undefined,
+        sortOrder: sortOrder !== undefined ? Number(sortOrder) : undefined,
+        active: active !== undefined ? Boolean(active) : undefined,
+        updatedAt: new Date(),
+      }).where(eq(dropdownValues.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: 'Master data value not found' });
+      res.json(row);
+    } catch (err) {
+      console.error('Error updating master data value:', err);
+      res.status(500).json({ error: 'Failed to update master data value' });
+    }
+  });
+
+  app.delete('/api/master-data/values/:id', authenticate, isAdmin, async (req, res) => {
+    try {
+      const [row] = await db.update(dropdownValues).set({ active: false, updatedAt: new Date() }).where(eq(dropdownValues.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: 'Master data value not found' });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error deleting master data value:', err);
+      res.status(500).json({ error: 'Failed to delete master data value' });
     }
   });
 

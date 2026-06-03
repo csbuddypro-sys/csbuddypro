@@ -31,6 +31,7 @@ export default function KnowledgeBase() {
   const { user } = useAuth();
   const [articles, setArticles] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>({ categories: [], tags: [], sections: [] });
+  const [masterValues, setMasterValues] = useState<any[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [tag, setTag] = useState('all');
@@ -51,15 +52,18 @@ export default function KnowledgeBase() {
     if (tag !== 'all') params.set('tag', tag);
     if (status !== 'all') params.set('status', status);
     try {
-      const [articleRes, metaRes] = await Promise.all([
+      const [articleRes, metaRes, masterRes] = await Promise.all([
         fetch(`/api/knowledge-base?${params.toString()}`),
         fetch('/api/knowledge-base/meta'),
+        fetch('/api/master-data/values?active=true'),
       ]);
       const articleData = await articleRes.json();
       const metaData = await metaRes.json();
+      const masterData = await masterRes.json().catch(() => []);
       if (!articleRes.ok) throw new Error(articleData?.error || 'Failed to load knowledge base');
       setArticles(Array.isArray(articleData) ? articleData : []);
       setMeta(metaData || { categories: [], tags: [], sections: [] });
+      if (Array.isArray(masterData)) setMasterValues(masterData);
       setError('');
     } catch (err: any) {
       setError(err?.message || 'Unable to load knowledge base');
@@ -84,6 +88,14 @@ export default function KnowledgeBase() {
 
   const popularArticles = useMemo(() => [...articles].sort((a, b) => Number(b.views || 0) - Number(a.views || 0)).slice(0, 5), [articles]);
   const recentArticles = useMemo(() => [...articles].sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()).slice(0, 5), [articles]);
+  const optionsFor = (typeKey: string, parentName?: string) => masterValues
+    .filter((value) => value.dropdownTypeKey === typeKey && (!parentName || value.parentName === parentName))
+    .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+  const categoryOptions = optionsFor('kb.category');
+  const subcategoryOptions = optionsFor('kb.subcategory', form.category);
+  const sectionOptions = optionsFor('kb.section', form.subcategory);
+  const tagOptions = optionsFor('kb.tag');
+
 
   const editArticle = (article: any) => {
     setSelected(article);
@@ -159,11 +171,11 @@ export default function KnowledgeBase() {
         <div className="mt-4 flex flex-wrap gap-3">
           <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
             <option value="all">All categories</option>
-            {meta.categories?.map((item: string) => <option key={item} value={item}>{item}</option>)}
+            {(categoryOptions.length ? categoryOptions.map((v) => v.name) : meta.categories || []).map((item: string) => <option key={item} value={item}>{item}</option>)}
           </select>
           <select value={tag} onChange={(e) => setTag(e.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
             <option value="all">All tags</option>
-            {meta.tags?.map((item: string) => <option key={item} value={item}>{item}</option>)}
+            {(tagOptions.length ? tagOptions.map((v) => v.name) : meta.tags || []).map((item: string) => <option key={item} value={item}>{item}</option>)}
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
             <option value="all">All statuses</option>
@@ -180,7 +192,7 @@ export default function KnowledgeBase() {
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-900"><FolderTree className="h-4 w-4 text-primary" /> Categories</h2>
             <div className="mt-3 space-y-3">
-              {(meta.sections || []).map((section: any) => (
+              {(categoryOptions.length ? categoryOptions.map((cat) => ({ category: cat.name, subcategories: optionsFor('kb.subcategory', cat.name).map((sub) => sub.name) })) : (meta.sections || [])).map((section: any) => (
                 <div key={section.category}>
                   <button onClick={() => setCategory(section.category)} className="text-sm font-semibold text-zinc-800 hover:text-primary">{section.category}</button>
                   <div className="mt-1 space-y-1 pl-3">
@@ -193,7 +205,7 @@ export default function KnowledgeBase() {
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-900"><Tags className="h-4 w-4 text-primary" /> Quick Tags</h2>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {meta.tags?.slice(0, 16).map((item: string) => <button key={item} onClick={() => setTag(item)} className="rounded-full bg-zinc-100 px-2 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-primary/10 hover:text-primary">{item}</button>)}
+              {(tagOptions.length ? tagOptions.map((v) => v.name) : meta.tags || []).slice(0, 16).map((item: string) => <button key={item} onClick={() => setTag(item)} className="rounded-full bg-zinc-100 px-2 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-primary/10 hover:text-primary">{item}</button>)}
             </div>
           </div>
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -241,11 +253,41 @@ export default function KnowledgeBase() {
                 <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Article title" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
                 <textarea value={form.summary} onChange={(e) => setForm({ ...form, summary: e.target.value })} placeholder="Short summary" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
                 <div className="grid grid-cols-2 gap-2">
-                  <input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="Category" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-                  <input value={form.subcategory} onChange={(e) => setForm({ ...form, subcategory: e.target.value })} placeholder="Subcategory" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+                  <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, subcategory: '', sectionName: '' })} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+                    <option value="">Select category</option>
+                    {categoryOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
+                  </select>
+                  <select value={form.subcategory} onChange={(e) => setForm({ ...form, subcategory: e.target.value, sectionName: '' })} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+                    <option value="">Select subcategory</option>
+                    {subcategoryOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
+                  </select>
                 </div>
-                <input value={form.sectionName} onChange={(e) => setForm({ ...form, sectionName: e.target.value })} placeholder="Section" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-                <input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="Tags, comma separated" className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+                <select value={form.sectionName} onChange={(e) => setForm({ ...form, sectionName: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+                  <option value="">Select section</option>
+                  {sectionOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+                <div className="rounded-xl border border-zinc-200 p-3">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wide text-zinc-500">Tags</p>
+                  <div className="flex flex-wrap gap-2">
+                    {tagOptions.map((option) => {
+                      const selectedTags = form.tags.split(',').map((item) => item.trim()).filter(Boolean);
+                      const checked = selectedTags.includes(option.name);
+                      return (
+                        <label key={option.id} className="flex items-center gap-1 rounded-full bg-zinc-50 px-2 py-1 text-xs font-semibold text-zinc-600">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = checked ? selectedTags.filter((item) => item !== option.name) : [...selectedTags, option.name];
+                              setForm({ ...form, tags: next.join(', ') });
+                            }}
+                          />
+                          {option.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
                     <option value="draft">Draft</option>

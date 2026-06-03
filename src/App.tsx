@@ -37,6 +37,7 @@ import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
 import ApiManagement from './pages/ApiManagement';
+import MasterDataManagement from './pages/MasterDataManagement';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -123,6 +124,7 @@ export default function App() {
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
                 <Route path="/admin/api-management" element={<ApiManagement />} />
+                <Route path="/settings/master-data" element={<MasterDataManagement />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />

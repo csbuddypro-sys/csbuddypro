@@ -55,6 +55,9 @@ npm run dev
 
 See `docs/local-development.md`.
 
+## Master Data Management
+Structured dropdown values are managed centrally from `/settings/master-data` and exposed through `/api/master-data/*`. See `docs/master-data-management.md`.
+
 ## Customer Success Status Framework
 Lifecycle, health, onboarding, and renewal statuses are centralized through `/api/status-framework` with defaults and Field Config overrides. See `docs/status-framework.md`.
 

@@ -23,6 +23,71 @@ paths:
         '201':
           description: Created
 
+
+  /api/master-data/types:
+    get:
+      summary: List master data dropdown types
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create master data dropdown type
+      responses:
+        '201':
+          description: Created
+  /api/master-data/values:
+    get:
+      summary: List master data dropdown values
+      parameters:
+        - in: query
+          name: typeKey
+          schema:
+            type: string
+        - in: query
+          name: parentId
+          schema:
+            type: string
+        - in: query
+          name: active
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create master data dropdown value
+      responses:
+        '201':
+          description: Created
+  /api/master-data/values/{id}:
+    put:
+      summary: Update master data dropdown value
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Deactivate master data dropdown value
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/master-data/seed:
+    post:
+      summary: Seed default master data dropdown values
+      responses:
+        '200':
+          description: OK
   /api/api-keys:
     get:
       summary: List API keys

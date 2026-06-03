@@ -45,3 +45,8 @@ The `/knowledge-base` page now includes:
 - Recently updated and popular article shortcuts.
 
 Articles are currently stored through the existing configuration-backed storage so the feature remains backward compatible with the previous FAQ implementation.
+
+
+## Master Data integration
+
+Article category, subcategory, section, and tag picklists are powered by `/api/master-data/values` and are managed from `/settings/master-data`.

@@ -30,6 +30,16 @@ export default function Accounts() {
   const [renewalTo, setRenewalTo] = useState('');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
   const [statusFramework, setStatusFramework] = useState(DEFAULT_STATUS_FRAMEWORK);
+  const [masterValues, setMasterValues] = useState<any[]>([]);
+  const [profileData, setProfileData] = useState({
+    industry: '',
+    customerSegment: '',
+    region: '',
+    customerType: '',
+    accountCategory: '',
+    accountSubcategory: '',
+    product: '',
+  });
   const [formData, setFormData] = useState({
     name: '',
     tier: 'gold',
@@ -102,6 +112,10 @@ export default function Accounts() {
         }
       })
       .catch(err => console.error('Error fetching status framework:', err));
+    fetch('/api/master-data/values?active=true')
+      .then(res => res.json())
+      .then(data => { if (Array.isArray(data)) setMasterValues(data); })
+      .catch(err => console.error('Error fetching master data:', err));
   }, [user, refreshKey]);
 
   useEffect(() => {
@@ -140,6 +154,10 @@ export default function Accounts() {
       setRenewalTo(inNinetyDays.toISOString().split('T')[0]);
     }
   }, [filterPreset]);
+
+  const masterOptionsFor = (typeKey: string, parentName?: string) => masterValues
+    .filter((value) => value.dropdownTypeKey === typeKey && (!parentName || value.parentName === parentName))
+    .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
 
   const filteredAccounts = useMemo(() => {
     const fromTs = renewalFrom ? new Date(renewalFrom).getTime() : null;
@@ -260,7 +278,7 @@ export default function Accounts() {
       const res = await fetch('/api/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, customData: JSON.stringify(profileData) }),
       });
       if (res.ok) {
         setShowAddAccount(false);
@@ -289,6 +307,15 @@ export default function Accounts() {
           modulesNotAdoptedReason: '',
           notes: '',
           csmId: '',
+        });
+        setProfileData({
+          industry: '',
+          customerSegment: '',
+          region: '',
+          customerType: '',
+          accountCategory: '',
+          accountSubcategory: '',
+          product: '',
         });
         setRefreshKey(prev => prev + 1);
         setError('');
@@ -631,6 +658,55 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, location: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Industry</label>
+                <select value={profileData.industry} onChange={e => setProfileData({ ...profileData, industry: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select industry</option>
+                  {masterOptionsFor('account.industry').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Segment</label>
+                <select value={profileData.customerSegment} onChange={e => setProfileData({ ...profileData, customerSegment: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select segment</option>
+                  {masterOptionsFor('account.customer_segment').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Region</label>
+                <select value={profileData.region} onChange={e => setProfileData({ ...profileData, region: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select region</option>
+                  {masterOptionsFor('account.region').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Type</label>
+                <select value={profileData.customerType} onChange={e => setProfileData({ ...profileData, customerType: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select type</option>
+                  {masterOptionsFor('account.customer_type').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Category</label>
+                <select value={profileData.accountCategory} onChange={e => setProfileData({ ...profileData, accountCategory: e.target.value, accountSubcategory: '' })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select category</option>
+                  {masterOptionsFor('account.category').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Subcategory</label>
+                <select value={profileData.accountSubcategory} onChange={e => setProfileData({ ...profileData, accountSubcategory: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select subcategory</option>
+                  {masterOptionsFor('account.subcategory', profileData.accountCategory).map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Product</label>
+                <select value={profileData.product} onChange={e => setProfileData({ ...profileData, product: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select product</option>
+                  {masterOptionsFor('account.product').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Billing Cycle</label>

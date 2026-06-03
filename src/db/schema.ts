@@ -180,6 +180,32 @@ export const playbookConfig = pgTable("playbook_config", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+
+export const dropdownTypes = pgTable("dropdown_types", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: text("key").notNull().unique(),
+  name: text("name").notNull(),
+  module: text("module").notNull(),
+  description: text("description"),
+  active: boolean("active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const dropdownValues = pgTable("dropdown_values", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  dropdownTypeId: uuid("dropdown_type_id").references(() => dropdownTypes.id).notNull(),
+  parentId: uuid("parent_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const aiConfig = pgTable("ai_config", {
   id: uuid("id").primaryKey().defaultRandom(),
   provider: text("provider").default("openai").notNull(), // openai, gemini
