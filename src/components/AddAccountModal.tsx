@@ -33,7 +33,7 @@ const emptyForm = {
   // Step 3 — CSM
   primaryCsmId: '',
   secondaryCsmId: '',
-  payrollCsmId: '',
+  secondary2CsmId: '',
   // Step 4 — Contacts
   primaryContactName: '',
   primaryContactEmail: '',
@@ -126,7 +126,7 @@ export default function AddAccountModal({ onClose, onSuccess }: Props) {
       const csmAssignments = [
         { id: form.primaryCsmId,   role: 'primary' },
         { id: form.secondaryCsmId, role: 'secondary' },
-        { id: form.payrollCsmId,   role: 'payroll' },
+        { id: form.secondary2CsmId,   role: 'secondary2' },
       ].filter(a => a.id);
 
       for (const a of csmAssignments) {
@@ -450,7 +450,7 @@ export default function AddAccountModal({ onClose, onSuccess }: Props) {
             {[
               { label: 'Primary CSM', field: 'primaryCsmId' as const },
               { label: 'Secondary CSM', field: 'secondaryCsmId' as const },
-              { label: 'Payroll CSM', field: 'payrollCsmId' as const },
+              { label: 'Secondary CSA 2', field: 'secondary2CsmId' as const },
             ].map(({ label, field }) => (
               <div key={field}>
                 <label className={labelCls}>{label}{field === 'primaryCsmId' && <span className="text-red-500"> *</span>}</label>
