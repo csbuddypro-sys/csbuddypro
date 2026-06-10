@@ -58,6 +58,9 @@ See `docs/local-development.md`.
 ## Master Data Management
 Structured dropdown values are managed centrally from `/settings/master-data` and exposed through `/api/master-data/*`. See `docs/master-data-management.md`.
 
+## Administration, Portal, Knowledge Base & API Transformation
+The Admin Panel is the central configuration hub for users, lifecycle/health/workflow settings, dropdowns, Knowledge Base structure, integrations, portal configuration, and AI settings. See `docs/admin-portal-api-transformation.md`.
+
 ## Customer Success Status Framework
 Lifecycle, health, onboarding, and renewal statuses are centralized through `/api/status-framework` with defaults and Field Config overrides. See `docs/status-framework.md`.
 

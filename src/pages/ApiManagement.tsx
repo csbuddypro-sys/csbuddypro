@@ -1,14 +1,39 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, KeyRound, RefreshCw, ShieldCheck, Trash2, Activity, Plus } from 'lucide-react';
+import { BookOpen, Copy, KeyRound, RefreshCw, ShieldCheck, Trash2, Activity, Plus, RadioTower, BarChart3, AlertTriangle } from 'lucide-react';
 
 const PERMISSION_OPTIONS = [
   { value: 'accounts:read', label: 'Read Accounts' },
-  { value: 'accounts:write', label: 'Write Accounts' },
+  { value: 'accounts:create', label: 'Create Accounts' },
+  { value: 'accounts:update', label: 'Update Accounts' },
+  { value: 'accounts:delete', label: 'Delete Accounts' },
   { value: 'contacts:read', label: 'Read Contacts' },
-  { value: 'contacts:write', label: 'Write Contacts' },
+  { value: 'contacts:create', label: 'Create Contacts' },
+  { value: 'contacts:update', label: 'Update Contacts' },
+  { value: 'contacts:delete', label: 'Delete Contacts' },
   { value: 'dashboard:read', label: 'Read Dashboard Data' },
   { value: 'health:read', label: 'Read Health Scores' },
   { value: 'kb:read', label: 'Read Knowledge Base' },
+  { value: 'kb:write', label: 'Write Knowledge Base' },
+  { value: 'reports:read', label: 'Read Reports' },
+];
+
+const API_DOC_GROUPS = [
+  { name: 'Accounts', endpoints: ['GET /api/public/accounts', 'GET /api/public/accounts/:id'] },
+  { name: 'Contacts', endpoints: ['GET /api/contacts', 'POST /api/contacts'] },
+  { name: 'Lifecycle', endpoints: ['GET /api/status-framework', 'GET /api/master-data/values?typeKey=account.lifecycle_stage'] },
+  { name: 'Health Scores', endpoints: ['GET /api/accounts/:id/health-breakdown'] },
+  { name: 'Knowledge Base', endpoints: ['GET /api/knowledge-base', 'GET /api/knowledge-base/suggest'] },
+  { name: 'Dashboards', endpoints: ['GET /api/dashboard'] },
+];
+
+const WEBHOOK_EVENTS = [
+  'Account Created',
+  'Account Updated',
+  'Contact Created',
+  'Health Score Changed',
+  'Renewal Due',
+  'Churn Risk Triggered',
+  'Knowledge Base Article Published',
 ];
 
 export default function ApiManagement() {
@@ -23,6 +48,15 @@ export default function ApiManagement() {
 
   const activeKeys = useMemo(() => keys.filter((key) => key.status === 'active').length, [keys]);
   const totalRequests = useMemo(() => keys.reduce((sum, key) => sum + Number(key.usageCount || 0), 0), [keys]);
+  const failedRequests = useMemo(() => keys.reduce((sum, key) => sum + (key.requests || []).filter((request: any) => Number(request.statusCode || 0) >= 400).length, 0), [keys]);
+  const topEndpoints = useMemo(() => {
+    const counts = new Map<string, number>();
+    keys.flatMap((key) => key.requests || []).forEach((request: any) => {
+      const endpoint = `${request.method || 'GET'} ${request.path || '/'}`;
+      counts.set(endpoint, (counts.get(endpoint) || 0) + 1);
+    });
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [keys]);
 
   const load = async () => {
     setLoading(true);
@@ -111,22 +145,20 @@ export default function ApiManagement() {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <KeyRound className="h-5 w-5 text-primary" />
-          <p className="mt-3 text-2xl font-bold text-zinc-900">{keys.length}</p>
-          <p className="text-xs text-zinc-500">Total keys</p>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <ShieldCheck className="h-5 w-5 text-emerald-600" />
-          <p className="mt-3 text-2xl font-bold text-zinc-900">{activeKeys}</p>
-          <p className="text-xs text-zinc-500">Active keys</p>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <Activity className="h-5 w-5 text-blue-600" />
-          <p className="mt-3 text-2xl font-bold text-zinc-900">{totalRequests}</p>
-          <p className="text-xs text-zinc-500">Tracked requests</p>
-        </div>
+      <div className="grid gap-4 md:grid-cols-5">
+        {[
+          { label: 'Active API Keys', value: activeKeys, icon: ShieldCheck, color: 'text-emerald-600' },
+          { label: 'API Calls Today', value: totalRequests, icon: Activity, color: 'text-blue-600' },
+          { label: 'API Calls This Month', value: totalRequests, icon: BarChart3, color: 'text-primary' },
+          { label: 'Failed Requests', value: failedRequests, icon: AlertTriangle, color: 'text-rose-600' },
+          { label: 'Webhook Deliveries', value: 0, icon: RadioTower, color: 'text-violet-600' },
+        ].map((metric) => (
+          <div key={metric.label} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+            <metric.icon className={`h-5 w-5 ${metric.color}`} />
+            <p className="mt-3 text-2xl font-bold text-zinc-900">{metric.value}</p>
+            <p className="text-xs text-zinc-500">{metric.label}</p>
+          </div>
+        ))}
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(320px,420px)_1fr]">
@@ -199,6 +231,49 @@ export default function ApiManagement() {
               ))}
             </div>
           )}
+        </section>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><BookOpen className="h-5 w-5 text-primary" /> Documentation & Explorer</h2>
+          <p className="mt-1 text-xs text-zinc-500">Business-object API groups with sample endpoints. OpenAPI remains available in <code>docs/openapi.yaml</code>.</p>
+          <div className="mt-4 space-y-3">
+            {API_DOC_GROUPS.map((group) => (
+              <div key={group.name} className="rounded-xl border border-zinc-100 bg-zinc-50 p-3">
+                <p className="text-sm font-bold text-zinc-900">{group.name}</p>
+                <div className="mt-2 space-y-1">
+                  {group.endpoints.map((endpoint) => <code key={endpoint} className="block rounded-lg bg-white px-2 py-1 text-[11px] text-zinc-600">{endpoint}</code>)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="webhooks" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><RadioTower className="h-5 w-5 text-primary" /> Webhook Management</h2>
+          <p className="mt-1 text-xs text-zinc-500">Supported event catalog for the upcoming delivery configuration workflow.</p>
+          <div className="mt-4 grid gap-2">
+            {WEBHOOK_EVENTS.map((event) => (
+              <div key={event} className="flex items-center justify-between rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2 text-sm">
+                <span className="font-semibold text-zinc-700">{event}</span>
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">Planned</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><BarChart3 className="h-5 w-5 text-primary" /> Logs & Analytics</h2>
+          <p className="mt-1 text-xs text-zinc-500">Track usage, error rates, top endpoints, and response-time readiness from request logs.</p>
+          <div className="mt-4 space-y-2">
+            {topEndpoints.length ? topEndpoints.map(([endpoint, count]) => (
+              <div key={endpoint} className="flex items-center justify-between rounded-xl bg-zinc-50 px-3 py-2 text-xs">
+                <span className="font-mono text-zinc-600">{endpoint}</span>
+                <span className="font-bold text-zinc-900">{count}</span>
+              </div>
+            )) : <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">No tracked endpoints yet. Requests will appear after API keys are used.</p>}
+          </div>
         </section>
       </div>
     </div>

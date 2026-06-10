@@ -101,8 +101,8 @@ export default function MasterDataManagement() {
     <div className="space-y-6 pb-12">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary">Settings</p>
-          <h1 className="text-3xl font-bold text-zinc-900">Master Data Management</h1>
+          <p className="text-sm font-semibold uppercase tracking-wider text-primary">Admin Panel → Data Configuration</p>
+          <h1 className="text-3xl font-bold text-zinc-900">Dropdown Management</h1>
           <p className="mt-1 max-w-3xl text-sm text-zinc-500">
             Manage one centralized dropdown source for Accounts, Knowledge Base, Onboarding, Renewals, Reports, Automations, and future modules.
           </p>

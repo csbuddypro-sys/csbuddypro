@@ -150,6 +150,17 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/portal-config:
+    get:
+      summary: Fetch persisted Customer Portal configuration
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Save Customer Portal branding, navigation, and role configuration
+      responses:
+        '200':
+          description: OK
 components:
   securitySchemes:
     bearerAuth:

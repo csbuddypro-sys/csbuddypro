@@ -4219,6 +4219,52 @@ async function startServer() {
   });
 
   // ── Admin Routes ─────────────────────────────────────────────
+  app.get("/api/admin/portal-config", authenticate, isAdmin, async (_req, res) => {
+    try {
+      const [cfg] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'portal_config')).limit(1);
+      if (!cfg?.dropdownOptions) return res.json({});
+      res.json(JSON.parse(cfg.dropdownOptions));
+    } catch (err) {
+      console.error('Error fetching portal config:', err);
+      res.status(500).json({ error: "Failed to fetch portal configuration" });
+    }
+  });
+
+  app.post("/api/admin/portal-config", authenticate, isAdmin, async (req, res) => {
+    try {
+      const payload = req.body || {};
+      const data = JSON.stringify(payload);
+      const [existing] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'portal_config')).limit(1);
+      if (existing) {
+        await db.update(fieldConfig).set({
+          dropdownOptions: data,
+          updatedAt: new Date(),
+        }).where(eq(fieldConfig.id, existing.id));
+      } else {
+        await db.insert(fieldConfig).values({
+          id: crypto.randomUUID(),
+          fieldKey: 'portal_config',
+          fieldLabel: 'Customer Portal Configuration',
+          fieldType: 'json',
+          showInTable: false,
+          showInDetail: false,
+          isRequired: false,
+          isCustom: true,
+          dropdownOptions: data,
+          section: 'portal',
+          sortOrder: 0,
+          isActive: true,
+          createdBy: (req as any).user.id,
+          updatedAt: new Date(),
+        });
+      }
+      res.json({ success: true, ...payload });
+    } catch (err) {
+      console.error('Error saving portal config:', err);
+      res.status(500).json({ error: "Failed to save portal configuration" });
+    }
+  });
+
   app.get("/api/admin/portal-users", authenticate, isAdmin, async (_req, res) => {
     try {
       const rows = await db.select({
