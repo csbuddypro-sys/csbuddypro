@@ -36,8 +36,6 @@ export default function Accounts() {
     customerSegment: '',
     region: '',
     customerType: '',
-    accountCategory: '',
-    accountSubcategory: '',
     product: '',
   });
   const [formData, setFormData] = useState({
@@ -313,8 +311,6 @@ export default function Accounts() {
           customerSegment: '',
           region: '',
           customerType: '',
-          accountCategory: '',
-          accountSubcategory: '',
           product: '',
         });
         setRefreshKey(prev => prev + 1);
@@ -540,6 +536,7 @@ export default function Accounts() {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-8 grid grid-cols-2 gap-6">
+              {error && <div className="col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
               <div className="space-y-1 col-span-2">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Name *</label>
                 <input
@@ -685,20 +682,6 @@ export default function Accounts() {
                 <select value={profileData.customerType} onChange={e => setProfileData({ ...profileData, customerType: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
                   <option value="">Select type</option>
                   {masterOptionsFor('account.customer_type').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Category</label>
-                <select value={profileData.accountCategory} onChange={e => setProfileData({ ...profileData, accountCategory: e.target.value, accountSubcategory: '' })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
-                  <option value="">Select category</option>
-                  {masterOptionsFor('account.category').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Subcategory</label>
-                <select value={profileData.accountSubcategory} onChange={e => setProfileData({ ...profileData, accountSubcategory: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
-                  <option value="">Select subcategory</option>
-                  {masterOptionsFor('account.subcategory', profileData.accountCategory).map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
                 </select>
               </div>
               <div className="space-y-1 col-span-2">

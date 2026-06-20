@@ -142,11 +142,11 @@ export default function AdminDashboard() {
 
       <section id="roles-permissions" className="grid gap-4 md:grid-cols-3">
         {[
-          ['Roles & Permissions', 'Admin and CSM roles remain active today; granular permissions are represented in the admin roadmap and API key scopes.'],
-          ['Audit Logs', 'Account/contact changes, API requests, and portal events are grouped here as the audit surface expands.'],
-          ['Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Dropdown Management.'],
-        ].map(([title, body]) => (
-          <div key={title} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          ['roles-permissions', 'Roles & Permissions', 'Admin and CSM roles remain active today; granular permissions are represented in the admin roadmap and API key scopes.'],
+          ['audit-logs', 'Audit Logs', 'Account/contact changes, API requests, and portal events are grouped here as the audit surface expands.'],
+          ['knowledge-configuration', 'Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Dropdown Management.'],
+        ].map(([id, title, body]) => (
+          <div id={id} key={title} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             <p className="font-bold text-zinc-900">{title}</p>
             <p className="mt-1 text-sm text-zinc-500">{body}</p>
           </div>

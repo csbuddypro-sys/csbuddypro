@@ -124,6 +124,7 @@ export default function App() {
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
                 <Route path="/admin/api-management" element={<ApiManagement />} />
+                <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
                 <Route path="/settings/master-data" element={<MasterDataManagement />} />
               </Route>
 

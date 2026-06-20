@@ -81,6 +81,10 @@ export default function MasterDataManagement() {
   };
 
   const toggleValue = async (value: any) => {
+    if (String(value.id).startsWith('seed-')) {
+      setError('Seed defaults before editing starter dropdown values.');
+      return;
+    }
     const res = await fetch(`/api/master-data/values/${value.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -91,6 +95,10 @@ export default function MasterDataManagement() {
   };
 
   const deleteValue = async (value: any) => {
+    if (String(value.id).startsWith('seed-')) {
+      setError('Seed defaults before deactivating starter dropdown values.');
+      return;
+    }
     if (!confirm(`Deactivate ${value.name}?`)) return;
     const res = await fetch(`/api/master-data/values/${value.id}`, { method: 'DELETE' });
     if (!res.ok) return setError('Failed to deactivate dropdown value');

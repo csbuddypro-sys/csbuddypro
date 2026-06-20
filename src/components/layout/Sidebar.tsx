@@ -75,6 +75,7 @@ const adminItems = [
   { icon: Users, label: 'Customer Portal Configuration', path: '/admin/portal' },
   { icon: Bot, label: 'AI Configuration', path: '/admin/ai-config' },
   { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
+  { icon: Activity, label: 'Webhook Management', path: '/admin/webhooks' },
 ];
 
 export default function Sidebar() {

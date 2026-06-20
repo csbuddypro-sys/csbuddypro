@@ -35,8 +35,11 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const normalizeFields = (configData: any[]) => {
-    const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive && f.fieldKey && f.fieldLabel);
-    return visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS;
+    const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive && f.fieldKey && f.fieldLabel && ['accounts', 'core', undefined, null].includes(f.section));
+    const visibleByKey = new Map(visibleFields.map((field: any) => [field.fieldKey, field]));
+    const baseFields = DEFAULT_TABLE_FIELDS.map((field) => visibleByKey.get(field.fieldKey) || field);
+    const customFields = visibleFields.filter((field: any) => field.isCustom && !DEFAULT_TABLE_FIELDS.some((base) => base.fieldKey === field.fieldKey));
+    return [...baseFields, ...customFields];
   };
 
   useEffect(() => {
@@ -126,9 +129,13 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const renderCellValue = (account: any, field: any) => {
     let value = account[field.fieldKey];
     
-    // If not found in main account object, check customData
+    // If not found in main account object, check customData. API rows may send customData as JSON text.
     if (value === undefined && account.customData) {
-      value = account.customData[field.fieldKey];
+      let parsedCustomData = account.customData;
+      if (typeof parsedCustomData === 'string') {
+        try { parsedCustomData = JSON.parse(parsedCustomData || '{}'); } catch { parsedCustomData = {}; }
+      }
+      value = parsedCustomData?.[field.fieldKey];
     }
     
     if (field.fieldKey === 'name') {

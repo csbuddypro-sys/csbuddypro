@@ -36,7 +36,7 @@ const WEBHOOK_EVENTS = [
   'Knowledge Base Article Published',
 ];
 
-export default function ApiManagement() {
+export default function ApiManagement({ initialSection }: { initialSection?: string } = {}) {
   const [keys, setKeys] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [name, setName] = useState('');
@@ -76,6 +76,12 @@ export default function ApiManagement() {
   };
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (initialSection === 'webhooks') {
+      setTimeout(() => document.getElementById('webhooks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    }
+  }, [initialSection]);
 
   const togglePermission = (permission: string) => {
     setPermissions((current) => current.includes(permission)

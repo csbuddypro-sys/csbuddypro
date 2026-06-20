@@ -255,6 +255,24 @@ async function startServer() {
     return values.map((value: any) => ({ value: normalizeStatus(value.name), label: value.name }));
   };
 
+  const ensureChurnRecordForAccount = async (account: any, changedBy?: string, reason = 'Status set to Churned') => {
+    if (!account?.id) return;
+    const [existing] = await db.select({ id: churnRecords.id }).from(churnRecords).where(eq(churnRecords.accountId, account.id)).limit(1);
+    if (existing) return;
+    const churnedAt = new Date();
+    await db.insert(churnRecords).values({
+      id: crypto.randomUUID(),
+      accountId: account.id,
+      csmId: account.csmId || changedBy || null,
+      churnDate: churnedAt,
+      reason,
+      arrLost: String(Number(account.arr || 0)),
+      mrrLost: String(Number(account.mrr || 0)),
+      quarter: computeQuarter(churnedAt),
+      notes: account.notes || null,
+    });
+  };
+
   const computeQuarter = (dateValue: Date | string) => {
     const d = new Date(dateValue);
     const q = Math.floor(d.getUTCMonth() / 3) + 1;
@@ -1534,8 +1552,23 @@ async function startServer() {
       if (!name || (!typeKey && !dropdownTypeId)) return res.status(400).json({ error: 'name and typeKey/dropdownTypeId are required' });
       let resolvedTypeId = dropdownTypeId;
       if (!resolvedTypeId) {
-        const [type] = await db.select().from(dropdownTypes).where(eq(dropdownTypes.key, String(typeKey))).limit(1);
-        if (!type) return res.status(400).json({ error: 'Unknown dropdown type' });
+        const requestedTypeKey = String(typeKey);
+        let [type] = await db.select().from(dropdownTypes).where(eq(dropdownTypes.key, requestedTypeKey)).limit(1);
+        if (!type) {
+          const seedType = MASTER_DATA_TYPES.find((seed) => seed.key === requestedTypeKey);
+          if (!seedType) return res.status(400).json({ error: 'Unknown dropdown type. Create the dropdown type first or seed defaults.' });
+          [type] = await db.insert(dropdownTypes).values({
+            id: crypto.randomUUID(),
+            key: seedType.key,
+            name: seedType.name,
+            module: seedType.module,
+            description: seedType.description,
+            active: true,
+            createdBy: (req as any).user.id,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }).returning();
+        }
         resolvedTypeId = type.id;
       }
       const [row] = await db.insert(dropdownValues).values({
@@ -1560,14 +1593,13 @@ async function startServer() {
   app.put('/api/master-data/values/:id', authenticate, isAdmin, async (req, res) => {
     try {
       const { parentId, name, description, sortOrder, active } = req.body || {};
-      const [row] = await db.update(dropdownValues).set({
-        parentId: parentId === undefined ? undefined : parentId || null,
-        name: name !== undefined ? String(name).trim() : undefined,
-        description: description !== undefined ? String(description || '').trim() : undefined,
-        sortOrder: sortOrder !== undefined ? Number(sortOrder) : undefined,
-        active: active !== undefined ? Boolean(active) : undefined,
-        updatedAt: new Date(),
-      }).where(eq(dropdownValues.id, req.params.id)).returning();
+      const patch: any = { updatedAt: new Date() };
+      if (parentId !== undefined) patch.parentId = parentId || null;
+      if (name !== undefined) patch.name = String(name).trim();
+      if (description !== undefined) patch.description = String(description || '').trim();
+      if (sortOrder !== undefined) patch.sortOrder = Number(sortOrder);
+      if (active !== undefined) patch.active = Boolean(active);
+      const [row] = await db.update(dropdownValues).set(patch).where(eq(dropdownValues.id, req.params.id)).returning();
       if (!row) return res.status(404).json({ error: 'Master data value not found' });
       res.json(row);
     } catch (err) {
@@ -1966,14 +1998,33 @@ async function startServer() {
     }
 
     try {
+      const dateFields = ['contractSignedDate', 'paymentReceivedDate', 'subscriptionStartedOn', 'anticipatedGoLiveDate', 'renewalDate'];
+      dateFields.forEach((field) => {
+        if (data[field] === '') data[field] = null;
+        if (typeof data[field] === 'string' && data[field]) {
+          const dt = new Date(data[field]);
+          data[field] = Number.isNaN(dt.getTime()) ? null : dt;
+        }
+      });
+      if (!data.csmId) data.csmId = null;
+      if (data.customData && typeof data.customData !== 'string') data.customData = JSON.stringify(data.customData);
+      ['arr', 'mrr', 'forecastArr'].forEach((field) => { if (data[field] === '' || data[field] === undefined || data[field] === null) data[field] = '0'; });
+      ['employees', 'renewalProbability'].forEach((field) => { if (data[field] === '') data[field] = null; });
+
       const [newAccount] = await db
         .insert(accounts)
         .values({
           id: crypto.randomUUID(),
           ...data,
+          churnDate: data.lifecycleStage === 'churned' ? new Date() : data.churnDate || null,
+          churnRisk: data.lifecycleStage === 'churned' ? true : Boolean(data.churnRisk),
           createdAt: new Date(),
         })
         .returning();
+
+      if (newAccount.lifecycleStage === 'churned') {
+        await ensureChurnRecordForAccount(newAccount, (req as any).user?.id);
+      }
 
       await logHealthPoint({
         accountId: newAccount.id,
@@ -2444,6 +2495,12 @@ async function startServer() {
       ['employees', 'renewalProbability', 'health'].forEach((field) => {
         if (updateData[field] === '') updateData[field] = null;
       });
+      if (updateData.csmId === '') updateData.csmId = null;
+      const nextLifecycle = updateData.lifecycleStage || existingAccount.lifecycleStage || existingAccount.status;
+      if (normalizeLifecycleStatus(nextLifecycle) === 'churned') {
+        updateData.churnRisk = true;
+        updateData.churnDate = updateData.churnDate || existingAccount.churnDate || new Date();
+      }
 
       const changedFields = Object.keys(updateData).filter((field) => {
         const oldVal = (existingAccount as any)[field];
@@ -2452,6 +2509,9 @@ async function startServer() {
       });
 
       await db.update(accounts).set(updateData).where(eq(accounts.id, accountId));
+      if (normalizeLifecycleStatus(updateData.lifecycleStage || existingAccount.lifecycleStage || existingAccount.status) === 'churned') {
+        await ensureChurnRecordForAccount({ ...existingAccount, ...updateData, id: accountId }, user?.id);
+      }
       for (const fieldName of changedFields) {
         await db.insert(accountAuditLogs).values({
           id: crypto.randomUUID(),
