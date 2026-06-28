@@ -25,6 +25,7 @@ export default function Accounts() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterPreset, setFilterPreset] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [csmFilter, setCsmFilter] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
   const [renewalFrom, setRenewalFrom] = useState('');
@@ -140,6 +141,7 @@ export default function Accounts() {
   useEffect(() => {
     if (filterPreset === 'all') {
       setStatusFilter('all');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('all');
       setRenewalFrom('');
@@ -148,6 +150,7 @@ export default function Accounts() {
     }
     if (filterPreset === 'at-risk') {
       setStatusFilter('live');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('low');
       return;
@@ -155,11 +158,13 @@ export default function Accounts() {
     if (filterPreset === 'gold') {
       setTierFilter('gold');
       setStatusFilter('live');
+      setCsmFilter('all');
       setHealthFilter('all');
       return;
     }
     if (filterPreset === 'renewing-90') {
       setStatusFilter('all');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('all');
       const now = new Date();
@@ -180,6 +185,7 @@ export default function Accounts() {
       const text = `${a.name || ''} ${a.location || ''} ${a.modulesPurchased || ''} ${a.notes || ''}`.toLowerCase();
       if (debouncedSearch && !text.includes(debouncedSearch)) return false;
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      if (csmFilter !== 'all' && a.csmId !== csmFilter) return false;
       if (tierFilter !== 'all' && a.tier !== tierFilter) return false;
       if (healthFilter !== 'all') {
         const h = Number(a.health || 0);
@@ -200,7 +206,7 @@ export default function Accounts() {
       if (sortBy === 'health') return Number(y.health || 0) - Number(x.health || 0);
       return new Date(y.updatedAt || y.createdAt || 0).getTime() - new Date(x.updatedAt || x.createdAt || 0).getTime();
     });
-  }, [accountsData, debouncedSearch, statusFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
+  }, [accountsData, debouncedSearch, statusFilter, csmFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
 
   const handleExport = () => {
     const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
@@ -363,26 +369,39 @@ export default function Accounts() {
       </div>
 
       <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm p-4 md:p-5">
-        <div className="flex flex-col xl:flex-row gap-3 xl:items-center">
-          <div className="relative flex-1">
+        <div className="space-y-4">
+          <div className="relative w-full">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search account name, location, modules, notes..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
+              className="w-full pl-10 pr-4 py-3 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
             />
           </div>
           <div className="flex flex-wrap gap-3">
             <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
               <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
               <select value={filterPreset} onChange={(e) => setFilterPreset(e.target.value)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="custom">Filter: Custom</option>
                 <option value="all">Filter: All Accounts</option>
                 <option value="at-risk">Filter: At Risk</option>
                 <option value="renewing-90">Filter: Renewing in 90 days</option>
                 <option value="gold">Filter: Gold Tier</option>
               </select>
             </label>
+            <select value={statusFilter} onChange={(e) => { setFilterPreset('custom'); setStatusFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">Status: All</option>
+              {statusFramework.lifecycleStages.map((option) => <option key={option.value} value={option.value}>Status: {option.label}</option>)}
+            </select>
+            <select value={csmFilter} onChange={(e) => { setFilterPreset('custom'); setCsmFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">CSM: All</option>
+              {csms.map((csm) => <option key={csm.id} value={csm.id}>CSM: {csm.name}</option>)}
+            </select>
+            <select value={tierFilter} onChange={(e) => { setFilterPreset('custom'); setTierFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">Tier: All</option>
+              {['bronze', 'silver', 'gold', 'platinum'].map((tier) => <option key={tier} value={tier}>Tier: {tier.charAt(0).toUpperCase() + tier.slice(1)}</option>)}
+            </select>
             <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
               <ArrowUpDown className="w-4 h-4 text-zinc-500" />
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="bg-transparent text-sm text-zinc-700 outline-none">
@@ -392,7 +411,7 @@ export default function Accounts() {
               </select>
             </label>
           </div>
-          <div className="flex gap-2 xl:ml-auto">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={handleExport}
               className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"

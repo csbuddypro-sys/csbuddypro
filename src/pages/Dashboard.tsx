@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
+import BrandLogo from '../components/BrandLogo';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
 const capabilityModules = [
@@ -124,6 +125,7 @@ export default function Dashboard() {
     <div className="space-y-8 pb-12">
       <div className="flex items-center justify-between">
         <div>
+          <BrandLogo className="mb-3 h-10 w-auto object-contain" showPowered />
           <h1 className="text-3xl font-bold text-zinc-900">CS Overview</h1>
           <p className="text-zinc-500 mt-1">Real-time performance metrics for your accounts</p>
         </div>

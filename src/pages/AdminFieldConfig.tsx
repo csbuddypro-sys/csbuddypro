@@ -45,7 +45,7 @@ export default function AdminFieldConfig() {
       .then(res => { if (!res.ok) throw new Error('Failed to fetch'); return res.json(); })
       .then(data => {
         if (Array.isArray(data)) {
-          setFields(data.filter((f: any) => f.section !== 'portal').map((f: any) => ({
+          setFields(data.filter((f: any) => !['portal', 'platform_config', 'knowledge_base', 'api_management'].includes(f.section)).map((f: any) => ({
             ...f,
             section: ['accounts', 'contacts', 'form_sales_handoff'].includes(f.section)
               ? f.section

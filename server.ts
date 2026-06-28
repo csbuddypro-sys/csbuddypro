@@ -25,7 +25,7 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 10000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
   app.get("/api/auth/check-empty", async (req, res) => {
@@ -1699,6 +1699,79 @@ async function startServer() {
       currencySymbol: String(cfg.currencySymbol || '$'),
     };
   };
+
+  const DEFAULT_BRANDING = {
+    companyName: 'CSBuddyPro',
+    logoUrl: '/csbuddypro.svg',
+  };
+
+  const readBrandingSettings = async () => {
+    const [row] = await db.select().from(fieldConfig).where(and(
+      eq(fieldConfig.fieldKey, 'platform_branding'),
+      eq(fieldConfig.section, 'platform_config')
+    )).limit(1);
+    if (!row?.dropdownOptions) return DEFAULT_BRANDING;
+    try {
+      return { ...DEFAULT_BRANDING, ...JSON.parse(row.dropdownOptions) };
+    } catch {
+      return DEFAULT_BRANDING;
+    }
+  };
+
+  app.get("/api/branding", async (_req, res) => {
+    try {
+      res.json(await readBrandingSettings());
+    } catch {
+      res.json(DEFAULT_BRANDING);
+    }
+  });
+
+  app.patch("/api/admin/branding", authenticate, isAdmin, async (req, res) => {
+    try {
+      const companyName = String(req.body?.companyName || DEFAULT_BRANDING.companyName).trim() || DEFAULT_BRANDING.companyName;
+      const logoUrl = String(req.body?.logoUrl || DEFAULT_BRANDING.logoUrl).trim() || DEFAULT_BRANDING.logoUrl;
+      if (logoUrl.startsWith('data:')) {
+        if (!/^data:image\/(png|jpe?g|svg\+xml);base64,/i.test(logoUrl)) return res.status(400).json({ error: 'Invalid format. Upload PNG, JPG, or SVG.' });
+        if (Buffer.byteLength(logoUrl, 'utf8') > 1_500_000) return res.status(400).json({ error: 'File size too large. Recommended logo size is 500 x 500 px and under 1 MB.' });
+      } else if (logoUrl && !/^https?:\/\//i.test(logoUrl) && !logoUrl.startsWith('/')) {
+        return res.status(400).json({ error: 'Invalid logo URL.' });
+      }
+      const payload = { companyName, logoUrl, updatedAt: new Date().toISOString() };
+      const [existing] = await db.select().from(fieldConfig).where(and(
+        eq(fieldConfig.fieldKey, 'platform_branding'),
+        eq(fieldConfig.section, 'platform_config')
+      )).limit(1);
+      if (existing) {
+        await db.update(fieldConfig).set({
+          fieldLabel: 'Platform Branding',
+          dropdownOptions: JSON.stringify(payload),
+          isActive: true,
+          updatedAt: new Date(),
+        }).where(eq(fieldConfig.id, existing.id));
+      } else {
+        await db.insert(fieldConfig).values({
+          id: crypto.randomUUID(),
+          fieldKey: 'platform_branding',
+          fieldLabel: 'Platform Branding',
+          fieldType: 'json',
+          showInTable: false,
+          showInDetail: false,
+          isRequired: false,
+          isCustom: false,
+          dropdownOptions: JSON.stringify(payload),
+          section: 'platform_config',
+          sortOrder: 0,
+          isActive: true,
+          createdBy: (req as any).user.id,
+          updatedAt: new Date(),
+        });
+      }
+      res.json(payload);
+    } catch (err) {
+      console.error('Error saving branding:', err);
+      res.status(500).json({ error: 'Upload failed. Please retry.' });
+    }
+  });
 
   app.get("/api/settings", authenticate, async (_req, res) => {
     try {

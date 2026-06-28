@@ -74,6 +74,7 @@ const adminItems = [
   { icon: Database, label: 'Dropdown Management', path: '/settings/master-data' },
   { icon: Settings, label: 'Field & Form Configuration', path: '/admin/field-config' },
   { icon: Users, label: 'Customer Portal Configuration', path: '/admin/portal' },
+  { icon: Settings, label: 'Branding', path: '/admin/branding' },
   { icon: Bot, label: 'AI Configuration', path: '/admin/ai-config' },
   { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
   { icon: Activity, label: 'Webhook Management', path: '/admin/webhooks' },
@@ -101,7 +102,7 @@ export default function Sidebar() {
     <aside className="w-72 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0 shadow-sm">
       <div className="px-5 py-5 border-b border-zinc-100 bg-gradient-to-b from-zinc-50 to-white">
         <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark />
+          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark showPowered />
         </div>
       </div>
 
