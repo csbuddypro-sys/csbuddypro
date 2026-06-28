@@ -82,6 +82,7 @@ async function startServer() {
     if (['live', 'active', 'phase 1 live', 'phase 2 live'].includes(v)) return 'live';
     if (['renewal', 'renewal due'].includes(v)) return 'renewal due';
     if (['churned', 'churn'].includes(v)) return 'churned';
+    if (['archived', 'archive', 'deleted', 'inactive'].includes(v)) return 'archived';
     if (['closed', 'offboarded', 'offboarded_closed'].includes(v)) return 'churned';
     return v || 'onboarding';
   };
@@ -115,6 +116,7 @@ async function startServer() {
     return raw;
   };
   const isValidAccountStatus = (status: any) => ALLOWED_ACCOUNT_STATUSES.includes(normalizeLifecycleStatus(status));
+  const isArchivedAccount = (account: any) => normalizeLifecycleStatus(account?.lifecycleStage || account?.status) === 'archived';
 
   const normalizeAssignmentRole = (role: any) => {
     const value = String(role || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
@@ -2159,7 +2161,11 @@ async function startServer() {
         "Dev Menon", "dev@acme.com", "+91-9666666666", "IT Administrator",
         ...customFields.map(() => ""),
       ];
-      const csvContent = [headers.join(','), sampleRow.join(',')].join('\n');
+      const csvEscape = (value: any) => {
+        const text = value === undefined || value === null ? '' : String(value);
+        return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const csvContent = [headers.map(csvEscape).join(','), sampleRow.map(csvEscape).join(',')].join('\n');
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename=accounts_template.csv');
       res.send(csvContent);
@@ -2222,6 +2228,12 @@ async function startServer() {
     try {
       for (const row of data) {
         try {
+          if (Array.isArray((row as any).__parsed_extra) && (row as any).__parsed_extra.length > 0) {
+            throw new Error('CSV structure mismatch. Please use the latest template.');
+          }
+          Object.keys(row).forEach((key) => {
+            if (typeof row[key] === 'string') row[key] = row[key].replace(/\t+/g, ' ').trim();
+          });
           const orgName = row['Organization Name'];
           if (!orgName) {
             results.errors.push('Row skipped: Missing Organization Name');
@@ -2535,7 +2547,7 @@ async function startServer() {
         updateData.tier = normalizeAccountTier(updateData.tier);
       }
       if (updateData.lifecycleStage !== undefined || updateData.status !== undefined) {
-        const normalizedLifecycle = normalizeLifecycleStatus(updateData.lifecycleStage ?? updateData.status);
+        const normalizedLifecycle = normalizeLifecycleStatus(updateData.status ?? updateData.lifecycleStage);
         updateData.lifecycleStage = normalizedLifecycle;
         updateData.status = normalizedLifecycle;
         const allowedLifecycleStages = await getAllowedStatusValues('lifecycleStage', ALLOWED_ACCOUNT_STATUSES);
@@ -2666,6 +2678,7 @@ async function startServer() {
         closedAt: existingAccount.closedAt || new Date(),
         churnRisk: false,
       }).where(eq(accounts.id, accountId));
+      await db.update(portalUsers).set({ isActive: false }).where(eq(portalUsers.accountId, accountId));
       await db.insert(accountAuditLogs).values({
         id: crypto.randomUUID(),
         accountId,
@@ -2679,6 +2692,35 @@ async function startServer() {
     } catch (err) {
       console.error("Error archiving account:", err);
       res.status(500).json({ error: "Failed to archive account" });
+    }
+  });
+
+  app.post("/api/accounts/:id/restore", authenticate, isAdmin, async (req, res) => {
+    try {
+      const accountId = req.params.id;
+      const user = (req as any).user;
+      const [existingAccount] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!existingAccount) return res.status(404).json({ error: "Account not found" });
+      if (!isArchivedAccount(existingAccount)) return res.status(400).json({ error: "Only archived accounts can be restored" });
+      await db.update(accounts).set({
+        lifecycleStage: 'live',
+        status: 'live',
+        closedAt: null,
+      }).where(eq(accounts.id, accountId));
+      await db.update(portalUsers).set({ isActive: true }).where(eq(portalUsers.accountId, accountId));
+      await db.insert(accountAuditLogs).values({
+        id: crypto.randomUUID(),
+        accountId,
+        fieldName: 'restore',
+        oldValue: 'archived',
+        newValue: 'live',
+        updatedBy: user?.id || null,
+        createdAt: new Date(),
+      });
+      res.json({ success: true, restored: true });
+    } catch (err) {
+      console.error("Error restoring account:", err);
+      res.status(500).json({ error: "Failed to restore account" });
     }
   });
 
@@ -4737,7 +4779,8 @@ async function startServer() {
 
   app.get("/api/admin/stats", authenticate, isAdmin, async (req, res) => {
     try {
-      const allAccounts    = await db.select().from(accounts);
+      const allAccountRows = await db.select().from(accounts);
+      const allAccounts    = allAccountRows.filter((account) => !isArchivedAccount(account));
       const allUsers       = await db.select().from(users).where(eq(users.role, 'csm'));
       const allAssignments = await db.select().from(accountAssignments).where(eq(accountAssignments.isActive, true));
       const allTickets = await db.select().from(supportTickets);
@@ -4842,7 +4885,7 @@ async function startServer() {
       let myQbrs;
       let myTickets;
       if (userRole === 'admin') {
-        myAccounts = await db.select().from(accounts);
+        myAccounts = (await db.select().from(accounts)).filter((account) => !isArchivedAccount(account));
         myQbrs = await db.select().from(qbr);
         myTickets = await db.select().from(supportTickets);
       } else {
@@ -4850,7 +4893,7 @@ async function startServer() {
           .from(accountAssignments)
           .where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true)));
         const myAccountIds = myAssignments.map(a => a.accountId);
-        myAccounts = myAccountIds.length === 0 ? [] : await db.select().from(accounts).where(inArray(accounts.id, myAccountIds));
+        myAccounts = myAccountIds.length === 0 ? [] : (await db.select().from(accounts).where(inArray(accounts.id, myAccountIds))).filter((account) => !isArchivedAccount(account));
         myQbrs = myAccountIds.length === 0 ? [] : await db.select().from(qbr).where(inArray(qbr.accountId, myAccountIds));
         myTickets = myAccountIds.length === 0 ? [] : await db.select().from(supportTickets).where(inArray(supportTickets.accountId, myAccountIds));
       }
@@ -4982,13 +5025,13 @@ async function startServer() {
       let scopedAccounts: any[] = [];
 
       if (userRole === 'admin') {
-        scopedAccounts = await db.select().from(accounts);
+        scopedAccounts = (await db.select().from(accounts)).filter((account) => !isArchivedAccount(account));
       } else {
         const myAssignments = await db.select({ accountId: accountAssignments.accountId })
           .from(accountAssignments)
           .where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true)));
         const myAccountIds = myAssignments.map((a) => a.accountId);
-        scopedAccounts = myAccountIds.length === 0 ? [] : await db.select().from(accounts).where(inArray(accounts.id, myAccountIds));
+        scopedAccounts = myAccountIds.length === 0 ? [] : (await db.select().from(accounts).where(inArray(accounts.id, myAccountIds))).filter((account) => !isArchivedAccount(account));
       }
 
       const totalAccounts = scopedAccounts.length;

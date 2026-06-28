@@ -118,6 +118,10 @@ export default function AccountEditPage() {
       setAccount((prev: any) => ({ ...prev, customData: { ...(prev.customData || {}), [field.fieldKey]: value } }));
       return;
     }
+    if (field.fieldKey === 'status' || field.fieldKey === 'lifecycleStage') {
+      setAccount((prev: any) => ({ ...prev, status: value, lifecycleStage: value }));
+      return;
+    }
     setAccount((prev: any) => ({ ...prev, [field.fieldKey]: value }));
   };
 

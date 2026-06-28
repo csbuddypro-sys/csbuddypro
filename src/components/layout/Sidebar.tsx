@@ -67,6 +67,7 @@ const navigationSections = [
 const adminItems = [
   { icon: Settings, label: 'Admin Panel', path: '/admin/dashboard' },
   { icon: Users, label: 'User Management', path: '/admin/users' },
+  { icon: Briefcase, label: 'Archived Accounts', path: '/admin/accounts/archived' },
   { icon: Lock, label: 'Roles & Permissions', path: '/admin/dashboard#roles-permissions' },
   { icon: Activity, label: 'Health Score Configuration', path: '/admin/health-config' },
   { icon: Workflow, label: 'Workflow Configuration', path: '/settings/playbooks' },

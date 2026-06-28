@@ -234,6 +234,15 @@ export default function Accounts() {
       skipEmptyLines: true,
       complete: async (results) => {
         try {
+          if (results.errors?.length || (results.data as any[]).some((row) => Array.isArray(row.__parsed_extra) && row.__parsed_extra.length > 0)) {
+            setImportResults({
+              created: 0,
+              updated: 0,
+              errors: ['CSV structure mismatch. Please use the latest template.'],
+              failedRows: results.data,
+            });
+            return;
+          }
           const res = await fetch('/api/accounts/bulk-upload', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

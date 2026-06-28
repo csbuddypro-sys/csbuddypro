@@ -95,6 +95,7 @@ export default function App() {
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/accounts/archived" element={<ArchivedAccounts />} />
+                <Route path="/admin/accounts/archived" element={<ArchivedAccounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/accounts/:id/edit" element={<AccountEditPage />} />
                 <Route path="/contacts" element={<Contacts />} />

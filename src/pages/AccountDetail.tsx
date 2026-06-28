@@ -182,10 +182,14 @@ export default function AccountDetail() {
         return;
       }
       const keys = Array.from(new Set(exportRows.flatMap((r: any) => Object.keys(r))));
-      const csv = [keys.join(','), ...exportRows.map((r: any) => keys.map((k) => {
+      const escapeCsv = (value: any) => {
+        const val = value === undefined || value === null ? '' : String(value);
+        return /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+      };
+      const csv = [keys.map(escapeCsv).join(','), ...exportRows.map((r: any) => keys.map((k) => {
         const val = r[k] === undefined || r[k] === null ? '' : String(r[k]);
-        return /[\",\\n]/.test(val) ? `\"${val.replace(/\"/g, '\"\"')}\"` : val;
-      }).join(','))].join('\\n');
+        return escapeCsv(val);
+      }).join(','))].join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -299,6 +303,7 @@ export default function AccountDetail() {
 
     const onChange = (val: any) => {
       if (isCustom) setEditForm({ ...editForm, customData: { ...editForm.customData, [field.fieldKey]: val } });
+      else if (field.fieldKey === 'status' || field.fieldKey === 'lifecycleStage') setEditForm({ ...editForm, status: val, lifecycleStage: val });
       else setEditForm({ ...editForm, [field.fieldKey]: val });
     };
 

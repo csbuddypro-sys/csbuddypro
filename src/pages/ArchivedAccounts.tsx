@@ -6,7 +6,8 @@ export default function ArchivedAccounts() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
     fetch('/api/accounts?archived=true')
       .then(async (res) => {
         const data = await res.json().catch(() => []);
@@ -15,7 +16,18 @@ export default function ArchivedAccounts() {
       })
       .catch((err) => setError(err?.message || 'Failed to load archived accounts'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
+
+  const restoreAccount = async (accountId: string) => {
+    const res = await fetch(`/api/accounts/${accountId}/restore`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data?.error || 'Failed to restore account');
+    load();
+  };
 
   return (
     <div className="space-y-4 pb-10">
@@ -43,7 +55,12 @@ export default function ArchivedAccounts() {
                 <td className="px-4 py-3 font-medium text-zinc-900">{account.name}</td>
                 <td className="px-4 py-3">{Number(account.arr || 0).toLocaleString()}</td>
                 <td className="px-4 py-3">{account.closedAt ? new Date(account.closedAt).toLocaleDateString() : '—'}</td>
-                <td className="px-4 py-3"><Link className="text-primary underline" to={`/accounts/${account.id}`}>View record</Link></td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-3">
+                    <Link className="text-primary underline" to={`/accounts/${account.id}`}>View record</Link>
+                    <button onClick={() => restoreAccount(account.id)} className="text-emerald-700 underline">Restore</button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
