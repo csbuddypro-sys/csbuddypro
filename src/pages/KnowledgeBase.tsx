@@ -88,9 +88,18 @@ export default function KnowledgeBase() {
 
   const popularArticles = useMemo(() => [...articles].sort((a, b) => Number(b.views || 0) - Number(a.views || 0)).slice(0, 5), [articles]);
   const recentArticles = useMemo(() => [...articles].sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()).slice(0, 5), [articles]);
-  const optionsFor = (typeKey: string, parentName?: string) => masterValues
-    .filter((value) => value.dropdownTypeKey === typeKey && (!parentName || value.parentName === parentName))
-    .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+  const optionsFor = (typeKey: string, parentName?: string) => {
+    const seen = new Set<string>();
+    return masterValues
+      .filter((value) => value.dropdownTypeKey === typeKey && (!parentName || value.parentName === parentName))
+      .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+      .filter((value) => {
+        const key = String(value.name || '').trim().toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  };
   const categoryOptions = optionsFor('kb.category');
   const subcategoryOptions = optionsFor('kb.subcategory', form.category);
   const sectionOptions = optionsFor('kb.section', form.subcategory);
@@ -132,7 +141,7 @@ export default function KnowledgeBase() {
     });
     const data = await res.json().catch(() => ({}));
     setSaving(false);
-    if (!res.ok) return setError(data?.error || 'Failed to save article');
+    if (!res.ok) return setError(data?.reason || data?.error || 'Failed to save article');
     resetForm();
     load();
   };

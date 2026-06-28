@@ -174,6 +174,16 @@ async function startServer() {
     }
   };
 
+  const uniqueByNormalizedName = <T extends { name?: any; label?: any; value?: any }>(rows: T[]) => {
+    const seen = new Set<string>();
+    return rows.filter((row) => {
+      const key = normalizeStatus(row.name ?? row.label ?? row.value);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
 
   const masterDataFallbackTypes = () => MASTER_DATA_TYPES.map((type, index) => ({
     id: `seed-${type.key}`,
@@ -244,6 +254,7 @@ async function startServer() {
       if (typeKey) result = result.filter((row: any) => row.dropdownTypeKey === typeKey);
       if (parentId !== undefined) result = result.filter((row: any) => (parentId ? row.parentId === parentId : !row.parentId));
       if (activeOnly) result = result.filter((row: any) => row.active);
+      result = uniqueByNormalizedName(result);
       return result.length ? result : masterDataFallbackValues(typeKey).filter((row) => (parentId !== undefined ? (parentId ? row.parentId === parentId : !row.parentId) : true) && (!activeOnly || row.active));
     } catch {
       return masterDataFallbackValues(typeKey).filter((row) => (parentId !== undefined ? (parentId ? row.parentId === parentId : !row.parentId) : true) && (!activeOnly || row.active));
@@ -252,7 +263,7 @@ async function startServer() {
 
   const masterDataOptionsFor = async (typeKey: string) => {
     const values = await loadMasterDataValues({ typeKey, activeOnly: true });
-    return values.map((value: any) => ({ value: normalizeStatus(value.name), label: value.name }));
+    return uniqueByNormalizedName(values).map((value: any) => ({ value: normalizeStatus(value.name), label: value.name }));
   };
 
   const ensureChurnRecordForAccount = async (account: any, changedBy?: string, reason = 'Status set to Churned') => {
@@ -353,15 +364,23 @@ async function startServer() {
     return finalScore;
   };
 
-  function authenticatePortal(req: any, res: any, next: any) {
+  async function authenticatePortal(req: any, res: any, next: any) {
     const token = req.cookies.portal_session;
     if (!token) return res.status(401).json({ error: "Unauthorized" });
     try {
       const decoded: any = jwt.verify(token, JWT_SECRET);
       if (decoded?.type !== 'portal') return res.status(401).json({ error: "Unauthorized" });
+      const [account] = await db.select({ id: accounts.id, lifecycleStage: accounts.lifecycleStage, status: accounts.status, closedAt: accounts.closedAt })
+        .from(accounts)
+        .where(eq(accounts.id, decoded.accountId))
+        .limit(1);
+      if (!account || normalizeLifecycleStatus(account.lifecycleStage || account.status) === 'archived') {
+        return res.status(403).json({ error: "This customer account is not active. Please contact your Customer Success team." });
+      }
       req.portalUser = decoded;
       next();
-    } catch {
+    } catch (err) {
+      console.error('Portal authentication failed:', err);
       return res.status(401).json({ error: "Unauthorized" });
     }
   }
@@ -1247,9 +1266,10 @@ async function startServer() {
         if (scopedAccountIds.length === 0) return res.json({ accounts: [], portalUsers: [], assignees: [] });
       }
 
+      const ticketAccountColumns = { id: accounts.id, name: accounts.name, lifecycleStage: accounts.lifecycleStage, status: accounts.status };
       const accountRows = user.role === 'admin'
-        ? await db.select({ id: accounts.id, name: accounts.name }).from(accounts).orderBy(accounts.name)
-        : await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(inArray(accounts.id, scopedAccountIds)).orderBy(accounts.name);
+        ? await db.select(ticketAccountColumns).from(accounts).orderBy(accounts.name)
+        : await db.select(ticketAccountColumns).from(accounts).where(inArray(accounts.id, scopedAccountIds)).orderBy(accounts.name);
 
       const portalRows = user.role === 'admin'
         ? await db.select({
@@ -1267,9 +1287,26 @@ async function startServer() {
             isActive: portalUsers.isActive,
           }).from(portalUsers).where(inArray(portalUsers.accountId, scopedAccountIds)).orderBy(portalUsers.name);
 
+      const contactRows = user.role === 'admin'
+        ? await db.select({
+            id: accountContacts.id,
+            accountId: accountContacts.accountId,
+            name: accountContacts.name,
+            email: accountContacts.email,
+          }).from(accountContacts).orderBy(accountContacts.name)
+        : await db.select({
+            id: accountContacts.id,
+            accountId: accountContacts.accountId,
+            name: accountContacts.name,
+            email: accountContacts.email,
+          }).from(accountContacts).where(inArray(accountContacts.accountId, scopedAccountIds)).orderBy(accountContacts.name);
+
       res.json({
-        accounts: accountRows,
-        portalUsers: portalRows.filter(u => u.isActive),
+        accounts: accountRows.filter((account: any) => normalizeLifecycleStatus(account.lifecycleStage || account.status) !== 'archived'),
+        portalUsers: [
+          ...portalRows.filter(u => u.isActive).map((u: any) => ({ ...u, source: 'portal' })),
+          ...contactRows.filter((c: any) => c.email).map((c: any) => ({ ...c, source: 'contact' })),
+        ],
         assignees: await db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(or(eq(users.role, 'admin'), eq(users.role, 'csm'))).orderBy(users.name),
       });
     } catch (err) {
@@ -1304,10 +1341,34 @@ async function startServer() {
         }
       }
 
-      const [portalUser] = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
+      let [portalUser] = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
         .from(portalUsers)
         .where(eq(portalUsers.id, portalUserId))
         .limit(1);
+      if (!portalUser) {
+        const [contact] = await db.select().from(accountContacts).where(eq(accountContacts.id, portalUserId)).limit(1);
+        if (contact && contact.accountId === accountId && contact.email) {
+          const existingPortalUsers = await db.select({ id: portalUsers.id, accountId: portalUsers.accountId })
+            .from(portalUsers)
+            .where(eq(portalUsers.email, contact.email))
+            .limit(1);
+          if (existingPortalUsers[0]) {
+            portalUser = existingPortalUsers[0];
+          } else {
+            const [createdPortalUser] = await db.insert(portalUsers).values({
+              id: crypto.randomUUID(),
+              accountId,
+              name: contact.name,
+              email: contact.email,
+              password: await bcrypt.hash(randomBytes(16).toString('hex'), 10),
+              isActive: true,
+              createdBy: user.id,
+              createdAt: new Date(),
+            }).returning({ id: portalUsers.id, accountId: portalUsers.accountId });
+            portalUser = createdPortalUser;
+          }
+        }
+      }
       if (!portalUser) return res.status(400).json({ error: "Invalid portal user" });
       if (portalUser.accountId !== accountId) {
         return res.status(400).json({ error: "Portal user does not belong to selected account" });
@@ -1571,11 +1632,20 @@ async function startServer() {
         }
         resolvedTypeId = type.id;
       }
+      const normalizedName = String(name).trim();
+      const existingValues = await db.select().from(dropdownValues).where(eq(dropdownValues.dropdownTypeId, resolvedTypeId));
+      const duplicate = existingValues.find((value: any) =>
+        normalizeStatus(value.name) === normalizeStatus(normalizedName) &&
+        String(value.parentId || '') === String(parentId || '')
+      );
+      if (duplicate) {
+        return res.status(409).json({ error: `"${normalizedName}" already exists for this dropdown type.`, existing: duplicate });
+      }
       const [row] = await db.insert(dropdownValues).values({
         id: crypto.randomUUID(),
         dropdownTypeId: resolvedTypeId,
         parentId: parentId || null,
-        name: String(name).trim(),
+        name: normalizedName,
         description: description ? String(description).trim() : null,
         sortOrder: Number(sortOrder || 0),
         active: active !== false,
@@ -1892,7 +1962,7 @@ async function startServer() {
         modulesPurchased: accounts.modulesPurchased, renewalDate: accounts.renewalDate,
         renewalStage: accounts.renewalStage, renewalProbability: accounts.renewalProbability, forecastArr: accounts.forecastArr,
         csmId: accounts.csmId, csmName: users.name, churnRisk: accounts.churnRisk,
-        notes: accounts.notes, customData: accounts.customData, createdAt: accounts.createdAt,
+        notes: accounts.notes, customData: accounts.customData, closedAt: accounts.closedAt, createdAt: accounts.createdAt,
       };
 
       let results: any[] = [];
@@ -1933,11 +2003,17 @@ async function startServer() {
         });
       }
 
-      const { tier, status, renewWithinDays, healthLt } = req.query as Record<string, string | undefined>;
+      const { tier, status, renewWithinDays, healthLt, archived } = req.query as Record<string, string | undefined>;
       const now = new Date();
       const filtered = results.filter((acc: any) => {
+        const lifecycle = normalizeLifecycleStatus(acc.lifecycleStage || acc.status);
+        if (archived === 'true') {
+          if (lifecycle !== 'archived') return false;
+        } else if (lifecycle === 'archived') {
+          return false;
+        }
         if (tier && acc.tier !== tier) return false;
-        if (status && normalizeLifecycleStatus(acc.lifecycleStage || acc.status) !== normalizeLifecycleStatus(status)) return false;
+        if (status && lifecycle !== normalizeLifecycleStatus(status)) return false;
         if (healthLt && Number(acc.health ?? 0) >= Number(healthLt)) return false;
         if (renewWithinDays) {
           const renewal = acc.renewalDate ? new Date(acc.renewalDate) : null;
@@ -2120,9 +2196,25 @@ async function startServer() {
         }
       }
 
-      const parsed = new Date(raw);
+      const text = String(raw).trim();
+      const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (iso) {
+        const parsedIso = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+        if (!Number.isNaN(parsedIso.getTime())) return parsedIso;
+      }
+      const slash = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (slash) {
+        const first = Number(slash[1]);
+        const second = Number(slash[2]);
+        const year = Number(slash[3]);
+        const day = first > 12 ? first : second > 12 ? second : second;
+        const month = first > 12 ? second : second > 12 ? first : first;
+        const parsedSlash = new Date(Date.UTC(year, month - 1, day));
+        if (!Number.isNaN(parsedSlash.getTime()) && parsedSlash.getUTCFullYear() === year && parsedSlash.getUTCMonth() === month - 1 && parsedSlash.getUTCDate() === day) return parsedSlash;
+      }
+      const parsed = new Date(text);
       if (Number.isNaN(parsed.getTime())) {
-        throw new Error(`Invalid date in "${fieldLabel}": "${raw}"`);
+        throw new Error(`Invalid date in "${fieldLabel}": "${raw}". Use YYYY-MM-DD, DD/MM/YYYY, or MM/DD/YYYY.`);
       }
       return parsed;
     };
@@ -2146,7 +2238,7 @@ async function startServer() {
             }
           }
 
-          const normalizedLifecycle = normalizeLifecycleStatus(row['Status'] || 'onboarding');
+          const normalizedLifecycle = normalizeLifecycleStatus(row['Lifecycle Stage'] || row['Status'] || 'onboarding');
           const legacyStatus = normalizeStatus(row['Status'] || '');
           const accountData: any = {
             name:                    orgName,
@@ -2177,7 +2269,7 @@ async function startServer() {
             churnRisk:               false,
           };
           if (!isValidAccountStatus(accountData.status)) {
-            throw new Error(`Invalid status value "${row['Status']}"`);
+            throw new Error(`Invalid lifecycle stage "${row['Lifecycle Stage'] || row['Status']}"`);
           }
           if (accountData.billingCycle && !ALLOWED_BILLING_CYCLES.includes(accountData.billingCycle)) throw new Error(`Invalid billing cycle "${row['Billing Cycle']}"`);
           if (!ALLOWED_ONBOARDING_STAGES.includes(accountData.onboardingStage)) throw new Error(`Invalid onboarding status "${row['Onboarding Status'] || row['Onboarding Stage']}"`);
@@ -2559,6 +2651,34 @@ async function startServer() {
     } catch (err) {
       console.error("Error updating account:", err);
       res.status(500).json({ error: "Failed to update account", reason: (err as any)?.message || 'Unknown server error' });
+    }
+  });
+
+  app.delete("/api/accounts/:id", authenticate, isAdmin, async (req, res) => {
+    try {
+      const accountId = req.params.id;
+      const user = (req as any).user;
+      const [existingAccount] = await db.select().from(accounts).where(eq(accounts.id, accountId)).limit(1);
+      if (!existingAccount) return res.status(404).json({ error: "Account not found" });
+      await db.update(accounts).set({
+        lifecycleStage: 'archived',
+        status: 'archived',
+        closedAt: existingAccount.closedAt || new Date(),
+        churnRisk: false,
+      }).where(eq(accounts.id, accountId));
+      await db.insert(accountAuditLogs).values({
+        id: crypto.randomUUID(),
+        accountId,
+        fieldName: 'archive',
+        oldValue: normalizeLifecycleStatus(existingAccount.lifecycleStage || existingAccount.status),
+        newValue: 'archived',
+        updatedBy: user?.id || null,
+        createdAt: new Date(),
+      });
+      res.json({ success: true, archived: true, message: 'Account archived and removed from active account lists.' });
+    } catch (err) {
+      console.error("Error archiving account:", err);
+      res.status(500).json({ error: "Failed to archive account" });
     }
   });
 
@@ -3439,9 +3559,16 @@ async function startServer() {
     const content = String(body.content || body.answer || current?.content || '').trim();
     const status = String(body.status || current?.status || 'draft').toLowerCase();
     const visibility = String(body.visibility || (body.showInPortalHelp ? 'public' : current?.visibility || 'internal')).toLowerCase();
-    const tags = Array.isArray(body.tags)
+    const rawTags = Array.isArray(body.tags)
       ? body.tags.map((tag: any) => String(tag).trim()).filter(Boolean)
       : String(body.tags || current?.tags?.join(',') || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const tagSeen = new Set<string>();
+    const tags = rawTags.filter((tag) => {
+      const key = normalizeStatus(tag);
+      if (!key || tagSeen.has(key)) return false;
+      tagSeen.add(key);
+      return true;
+    });
     const previousVersions = current?.versionHistory || [];
     const nextVersion = current ? Number(current.version || 1) + 1 : 1;
     return {
@@ -3506,11 +3633,20 @@ async function startServer() {
         .where(eq(fieldConfig.section, 'knowledge_base'))
         .orderBy(fieldConfig.sortOrder);
       const articles = rows.map(parseKnowledgeBaseRow);
-      const categories = Array.from(new Set(articles.map((article) => article.category).filter(Boolean)));
-      const tags = Array.from(new Set(articles.flatMap((article) => article.tags || [])));
+      const uniqueNames = (items: string[]) => {
+        const seen = new Set<string>();
+        return items.filter((item) => {
+          const key = normalizeStatus(item);
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      };
+      const categories = uniqueNames(articles.map((article) => article.category).filter(Boolean));
+      const tags = uniqueNames(articles.flatMap((article) => article.tags || []));
       const sections = categories.map((category) => ({
         category,
-        subcategories: Array.from(new Set(articles.filter((article) => article.category === category).map((article) => article.subcategory).filter(Boolean))),
+        subcategories: uniqueNames(articles.filter((article) => normalizeStatus(article.category) === normalizeStatus(category)).map((article) => article.subcategory).filter(Boolean)),
       }));
       res.json({ categories, tags, sections });
     } catch (err) {
@@ -3558,7 +3694,7 @@ async function startServer() {
       res.status(201).json(parseKnowledgeBaseRow(row));
     } catch (err) {
       console.error('Error creating knowledge article:', err);
-      res.status(500).json({ error: "Failed to create article" });
+      res.status(500).json({ error: "Failed to create article", reason: (err as any)?.message || 'Unknown server error' });
     }
   });
 
@@ -5266,6 +5402,7 @@ async function startServer() {
         churnDate: new Date(),
         notes: notes || reason || existing.notes,
       }).where(eq(accounts.id, accountId));
+      await ensureChurnRecordForAccount({ ...existing, lifecycleStage: 'churned', status: 'churned', notes: notes || reason || existing.notes }, (req as any).user?.id, reason || 'Manually marked churned');
       res.json({ success: true, accountId });
     } catch (err) {
       res.status(500).json({ error: "Failed to create churn record" });

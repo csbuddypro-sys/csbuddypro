@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { FormEvent, ChangeEvent } from 'react';
-import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
+import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown, Archive } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Papa from 'papaparse';
 import AccountTable from '../components/accounts/AccountTable';
 import { exportToCSV } from '../lib/csv';
@@ -106,7 +107,22 @@ export default function Accounts() {
       .then(res => res.json())
       .then(data => {
         if (data?.lifecycleStages && data?.healthStatuses && data?.onboardingStatuses) {
-          setStatusFramework(data);
+          const uniqueOptions = (options: any[]) => {
+            const seen = new Set<string>();
+            return options.filter((option) => {
+              const key = String(option.value || option.label || '').trim().toLowerCase();
+              if (!key || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          };
+          setStatusFramework({
+            ...data,
+            lifecycleStages: uniqueOptions(data.lifecycleStages || []),
+            healthStatuses: uniqueOptions(data.healthStatuses || []),
+            onboardingStatuses: uniqueOptions(data.onboardingStatuses || []),
+            renewalStatuses: uniqueOptions(data.renewalStatuses || []),
+          });
         }
       })
       .catch(err => console.error('Error fetching status framework:', err));
@@ -375,6 +391,13 @@ export default function Accounts() {
               <Download className="w-4 h-4" />
               Export
             </button>
+            <Link
+              to="/accounts/archived"
+              className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
+            >
+              <Archive className="w-4 h-4" />
+              Archived
+            </Link>
           {user?.role === 'admin' && (
             <>
               <button

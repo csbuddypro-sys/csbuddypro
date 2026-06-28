@@ -53,9 +53,16 @@ export const statusValues = (options: StatusOption[]) => options.map((option) =>
 
 export const toStatusOptions = (values: string[], defaults: StatusOption[]) => {
   if (!values.length) return defaults;
+  const seen = new Set<string>();
   return values
     .map((value) => String(value || '').trim())
     .filter(Boolean)
+    .filter((value) => {
+      const key = value.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .map((value) => ({
       value: value.toLowerCase(),
       label: value.replace(/\b\w/g, (c) => c.toUpperCase()),

@@ -1006,15 +1006,15 @@ export default function AccountDetail() {
           <div className="w-full max-w-lg bg-white rounded-2xl border border-zinc-200 shadow-2xl p-6 space-y-4">
             <h3 className="text-xl font-bold text-zinc-900">Delete Account</h3>
             <p className="text-sm text-zinc-600">
-              This will permanently delete the account. A backup CSV will be downloaded before deletion.
+              A backup CSV will be downloaded first. The account will then be archived, removed from active account lists, and preserved for audit/history.
             </p>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={deleteChecked} onChange={(e) => setDeleteChecked(e.target.checked)} />
-              I confirm I want to delete this account
+              I confirm I want to archive this account after downloading the backup
             </label>
             <div className="flex justify-end gap-2">
               <button onClick={() => { setShowDeleteModal(false); setDeleteChecked(false); }} className="px-4 py-2 border border-zinc-200 rounded-lg">Cancel</button>
-              <button onClick={handleDeleteAccount} disabled={!deleteChecked} className="px-4 py-2 bg-rose-600 text-white rounded-lg disabled:opacity-50">Backup & Delete</button>
+              <button onClick={handleDeleteAccount} disabled={!deleteChecked} className="px-4 py-2 bg-rose-600 text-white rounded-lg disabled:opacity-50">Backup & Archive</button>
             </div>
           </div>
         </div>
