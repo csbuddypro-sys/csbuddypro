@@ -7,6 +7,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../auth';
 import { format, formatDistanceToNow } from 'date-fns';
 
+const formatAssignmentRole = (role: string) => {
+  const value = String(role || '').toLowerCase();
+  if (value === 'secondary2') return 'Secondary CSA 2';
+  return value ? value.replace(/\b\w/g, (c) => c.toUpperCase()) : 'CSA';
+};
+
 interface Interaction {
   id: string;
   userId: string;
@@ -379,7 +385,7 @@ export default function InteractionLog({ accountId, canLog = true }: Props) {
                         >
                           <option value="">Myself (default)</option>
                           {assignees.map((a) => (
-                            <option key={a.csmId} value={a.csmId}>{a.csmName} ({a.roleType})</option>
+                            <option key={a.csmId} value={a.csmId}>{a.csmName} ({formatAssignmentRole(a.roleType)})</option>
                           ))}
                         </select>
                       </div>

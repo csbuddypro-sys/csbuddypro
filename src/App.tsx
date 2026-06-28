@@ -36,6 +36,9 @@ import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
+import ApiManagement from './pages/ApiManagement';
+import MasterDataManagement from './pages/MasterDataManagement';
+import ArchivedAccounts from './pages/ArchivedAccounts';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -91,6 +94,8 @@ export default function App() {
               <Route element={<DashboardLayout />}>
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
+                <Route path="/accounts/archived" element={<ArchivedAccounts />} />
+                <Route path="/admin/accounts/archived" element={<ArchivedAccounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/accounts/:id/edit" element={<AccountEditPage />} />
                 <Route path="/contacts" element={<Contacts />} />
@@ -121,6 +126,9 @@ export default function App() {
                 <Route path="/admin/field-config" element={<AdminFieldConfig />} />
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
+                <Route path="/admin/api-management" element={<ApiManagement />} />
+                <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
+                <Route path="/settings/master-data" element={<MasterDataManagement />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
