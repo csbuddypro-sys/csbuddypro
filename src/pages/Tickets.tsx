@@ -34,7 +34,7 @@ const PRIORITIES = ['Low', 'Medium', 'High'];
 export default function Tickets() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([]);
-  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string }>>([]);
+  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string; email?: string; source?: string }>>([]);
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([]);
   const [filters, setFilters] = useState({ search: '', status: 'all', accountId: 'all', ticketType: 'all' });
   const [error, setError] = useState('');
@@ -241,7 +241,7 @@ export default function Tickets() {
                     <option value="">Customer</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                   <select id="create-ticket-requester" required value={createForm.portalUserId} onChange={(e) => setCreateForm({ ...createForm, portalUserId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
-                    <option value="">Customer Requester</option>{visiblePortalUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    <option value="">{createForm.accountId ? 'Customer Contact' : 'Select customer first'}</option>{visiblePortalUsers.map((u) => <option key={`${u.source || 'portal'}-${u.id}`} value={u.id}>{u.name}{u.email ? ` (${u.email})` : ''}</option>)}
                   </select>
                   <select id="create-ticket-type" value={createForm.ticketType} onChange={(e) => setCreateForm({ ...createForm, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     {WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
