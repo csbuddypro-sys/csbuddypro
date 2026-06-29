@@ -144,14 +144,28 @@ export default function CustomerPortal() {
   };
 
 
-  const handleTicketFile = (event: ChangeEvent<HTMLInputElement>) => {
+  const readTicketFile = (event: ChangeEvent<HTMLInputElement>, onLoad: (url: string, file: File) => void) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (file.size > 750_000) return setError('File size too large. Please upload a smaller file or paste an attachment URL.');
+    if (file.size > 5 * 1024 * 1024) {
+      event.target.value = '';
+      return setError('File size too large. Please use the Attachment URL field for files above 5MB.');
+    }
     const reader = new FileReader();
-    reader.onerror = () => setError('Upload failed. Please retry.');
-    reader.onload = () => setTicket((current) => ({ ...current, attachmentUrl: String(reader.result || ''), attachmentMeta: { name: file.name, type: file.type, size: file.size } }));
+    reader.onerror = () => setError('Upload failed. Please retry or use the Attachment URL field.');
+    reader.onload = () => {
+      onLoad(String(reader.result || ''), file);
+      setError('');
+    };
     reader.readAsDataURL(file);
+  };
+
+  const handleTicketFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readTicketFile(event, (url, file) => setTicket((current) => ({ ...current, attachmentUrl: url, attachmentMeta: { name: file.name, type: file.type, size: file.size } })));
+  };
+
+  const handleSelectedTicketFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readTicketFile(event, (url) => setSelectedTicket((current: any) => current ? { ...current, attachmentUrl: url } : current));
   };
 
   const exportTickets = () => {
@@ -221,7 +235,7 @@ export default function CustomerPortal() {
 
   const statusOptions = Array.from(new Set(allTickets.map((t: any) => t.status).filter(Boolean)));
   const openTickets = allTickets.filter((t: any) => !['resolved', 'closed', 'completed'].includes(String(t.status || '').toLowerCase()));
-  const portalMenu = ['Dashboard', 'Account Overview', 'Contacts', 'QBRs', 'Tickets', 'Knowledge Base', 'Feedback', 'Escalation', 'Reports', 'Resources'];
+  const portalMenu = ['Dashboard', 'Account Overview', 'Contacts', 'QBRs', 'Tickets', 'Knowledge Base', 'Feedback', 'Escalation', 'Reports'];
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -246,113 +260,162 @@ export default function CustomerPortal() {
           {portalMenu.map((item) => <button key={item} onClick={() => setActivePage(item)} className={`rounded-xl px-3 py-2 text-sm ${activePage === item ? 'bg-primary text-white' : 'bg-zinc-50 text-zinc-700 hover:bg-zinc-100'}`}>{item}</button>)}
         </nav>
         <h1 className="text-3xl font-bold text-zinc-900">Welcome, {data?.user?.name}</h1>
-        <div className="grid gap-3 md:grid-cols-4">
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-bold">{openTickets.length}</p></div>
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Pending Tasks</p><p className="text-2xl font-bold">{data?.pendingTasks?.length || 0}</p></div>
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Upcoming Renewal</p><p className="text-sm font-bold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
-          <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Last Feedback</p><p className="text-sm font-bold">{data?.lastFeedback?.createdAt ? new Date(data.lastFeedback.createdAt).toLocaleDateString() : 'Not submitted'}</p></div>
-        </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <h2 className="font-bold mb-2">Recent Actions Taken by CS Team</h2>
-          <div className="space-y-2">
-            {(data?.recentActions || []).map((action: any) => <div key={action.id} className="rounded-lg bg-zinc-50 p-2 text-sm"><span className="font-medium">{action.type}</span> — {action.summary}</div>)}
-            {(data?.recentActions || []).length === 0 && <p className="text-sm text-zinc-500">No recent actions yet.</p>}
-          </div>
-        </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <h2 className="font-bold mb-2">Account Snapshot</h2>
-          <p className="text-sm text-zinc-700">Name: {data?.account?.name}</p>
-          <p className="text-sm text-zinc-700">Renewal: {data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p>
-          <p className="text-sm text-zinc-700">Status: {data?.account?.status}</p>
-        </div>
-        {data?.quarterlyFeedbackDue && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2">
-            <h2 className="font-bold">Quarterly Feedback (Required This Quarter)</h2>
-            <textarea value={ticketFeedback.comments} onChange={(e) => setTicketFeedback({ ...ticketFeedback, comments: e.target.value })} placeholder="Share this quarter’s feedback" className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
-            <div className="grid grid-cols-2 gap-2">
-              <input type="number" min={1} max={5} value={ticketFeedback.csat} onChange={(e) => setTicketFeedback({ ...ticketFeedback, csat: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
-              <input type="number" min={0} max={10} value={ticketFeedback.nps} onChange={(e) => setTicketFeedback({ ...ticketFeedback, nps: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+
+        {activePage === 'Dashboard' && (
+          <div className="space-y-6">
+            <div className="grid gap-3 md:grid-cols-4">
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-bold">{openTickets.length}</p></div>
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Pending Tasks</p><p className="text-2xl font-bold">{data?.pendingTasks?.length || 0}</p></div>
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Upcoming Renewal</p><p className="text-sm font-bold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Last Feedback</p><p className="text-sm font-bold">{data?.lastFeedback?.createdAt ? new Date(data.lastFeedback.createdAt).toLocaleDateString() : 'Not submitted'}</p></div>
             </div>
-            <button onClick={submitQuarterlyFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Quarterly Feedback</button>
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+              <h2 className="font-bold mb-2">Recent Actions Taken by CS Team</h2>
+              <div className="space-y-2">
+                {(data?.recentActions || []).map((action: any) => <div key={action.id} className="rounded-lg bg-zinc-50 p-2 text-sm"><span className="font-medium">{action.type}</span> — {action.summary}</div>)}
+                {(data?.recentActions || []).length === 0 && <p className="text-sm text-zinc-500">No recent actions yet.</p>}
+              </div>
+            </div>
           </div>
         )}
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <h2 className="font-bold mb-2">Help & FAQ</h2>
-          <div className="space-y-2">
-            {(data?.faqs || []).map((f: any) => <details key={f.id} className="border border-zinc-200 rounded p-2"><summary className="font-medium cursor-pointer">{f.question}</summary><p className="text-sm text-zinc-600 mt-2">{f.answer}</p></details>)}
-            {(data?.faqs || []).length === 0 && <p className="text-sm text-zinc-500">No FAQs available.</p>}
-          </div>
-        </div>
 
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-          <h2 className="font-bold">Create Ticket</h2>
-          <input value={ticket.title} onChange={(e) => setTicket({ ...ticket, title: e.target.value })} placeholder="Title" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <textarea value={ticket.description} onChange={(e) => setTicket({ ...ticket, description: e.target.value })} placeholder="Describe your request" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <input value={ticket.attachmentUrl} onChange={(e) => setTicket({ ...ticket, attachmentUrl: e.target.value })} placeholder="Attachment URL (optional)" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
-          <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
-            Upload File (optional)
-            <input type="file" onChange={handleTicketFile} className="mt-2 block w-full text-xs" />
-            {ticket.attachmentMeta && <span className="mt-1 block text-xs text-emerald-700">Attached: {ticket.attachmentMeta.name}</span>}
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <select value={ticket.ticketType} onChange={(e) => setTicket({ ...ticket, ticketType: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="issue">Issue</option><option value="task">Task</option><option value="feature_request">Feature Request</option></select>
-            <select value={ticket.priority} onChange={(e) => setTicket({ ...ticket, priority: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg"><option>Low</option><option>Medium</option><option>High</option></select>
+        {activePage === 'Account Overview' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-2">Account Snapshot</h2>
+            <div className="grid gap-3 md:grid-cols-2">
+              <p className="text-sm text-zinc-700">Name: {data?.account?.name}</p>
+              <p className="text-sm text-zinc-700">Renewal: {data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p>
+              <p className="text-sm text-zinc-700">Status: {data?.account?.status}</p>
+              <p className="text-sm text-zinc-700">Tier: {data?.account?.tier || '—'}</p>
+              <p className="text-sm text-zinc-700">Health: {data?.account?.health || '—'}</p>
+            </div>
           </div>
-          <button onClick={createTicket} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Ticket</button>
-        </div>
+        )}
 
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h2 className="font-bold">Ticket Status</h2>
-            <button onClick={exportTickets} className="rounded-lg border border-zinc-200 px-3 py-2 text-sm hover:bg-zinc-50">Export Tickets</button>
+        {activePage === 'Contacts' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-3">Contacts</h2>
+            <div className="space-y-2">
+              {(data?.contacts || []).map((contact: any) => (
+                <div key={contact.id} className="rounded-xl border border-zinc-200 p-3 text-sm">
+                  <p className="font-semibold text-zinc-900">{contact.name || 'Unnamed contact'}</p>
+                  <p className="text-zinc-600">{contact.designation || contact.contactType || 'Contact'}</p>
+                  <p className="text-zinc-600">{contact.email || 'No email'}{contact.phone ? ` • ${contact.phone}` : ''}</p>
+                </div>
+              ))}
+              {(data?.contacts || []).length === 0 && <p className="text-sm text-zinc-500">No customer contacts are available yet.</p>}
+            </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
-            <input value={ticketSearch} onChange={(e) => setTicketSearch(e.target.value)} placeholder="Search tickets" className="px-4 py-2 border border-zinc-200 rounded-lg" />
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="all">All statuses</option>{statusOptions.map((status: string) => (<option key={status} value={status}>{status}</option>))}</select>
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="all">All types</option><option value="issue">Issue</option><option value="task">Task</option><option value="feature_request">Feature Request</option></select>
+        )}
+
+        {activePage === 'QBRs' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-3">QBRs</h2>
+            <div className="space-y-2">
+              {(data?.qbrs || []).map((item: any) => (
+                <div key={item.id} className="rounded-xl border border-zinc-200 p-3 text-sm">
+                  <p className="font-semibold text-zinc-900">{item.title || item.objective || 'Quarterly Business Review'}</p>
+                  <p className="text-zinc-600">Scheduled: {item.scheduledDate ? new Date(item.scheduledDate).toLocaleDateString() : '—'}</p>
+                  <p className="text-zinc-600">Status: {item.status || '—'}</p>
+                </div>
+              ))}
+              {(data?.qbrs || []).length === 0 && <p className="text-sm text-zinc-500">No QBRs are scheduled yet.</p>}
+            </div>
           </div>
-          <div className="space-y-2">
-            {filteredTickets.map((t: any) => (<div key={t.id} className="text-sm text-zinc-700 flex items-center justify-between gap-3"><span>{t.title} • {t.ticketType} • {t.priority} • {t.status}</span><button onClick={() => openTicketModal(t.id)} className="px-2 py-1 text-xs border border-primary/30 text-primary rounded hover:bg-primary/5">View</button></div>))}
-            {filteredTickets.length === 0 && (<p className="text-sm text-zinc-500">No tickets match your filters.</p>)}
-          </div>
-        </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <h2 className="font-bold mb-2">Knowledge Base</h2>
-          <input value={kbSearch} placeholder="Search articles" className="mb-3 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm" onChange={(e) => setKbSearch(e.target.value)} />
-          <div className="space-y-2">
-            {(data?.knowledgeBase || []).filter((article: any) => !kbSearch || `${article.title} ${article.category} ${article.tags?.join(' ')}`.toLowerCase().includes(kbSearch.toLowerCase())).map((article: any) => (
-              <details key={article.id} className="rounded-lg border border-zinc-200 p-3">
-                <summary className="cursor-pointer font-medium">{article.title} <span className="text-xs text-zinc-400">({article.category})</span></summary>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-600">{article.content}</p>
-              </details>
-            ))}
-            {(data?.knowledgeBase || []).length === 0 && <p className="text-sm text-zinc-500">No customer-facing articles are available.</p>}
-          </div>
-        </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-          <h2 className="font-bold">Feedback</h2>
-          <select value={generalFeedback.category} onChange={(e) => setGeneralFeedback({ ...generalFeedback, category: e.target.value })} className="w-full rounded-lg border border-zinc-200 px-3 py-2"><option>General</option><option>Product</option><option>Support</option><option>Renewal</option></select>
-          <input type="number" min={1} max={5} value={generalFeedback.rating} onChange={(e) => setGeneralFeedback({ ...generalFeedback, rating: Number(e.target.value) })} className="w-full rounded-lg border border-zinc-200 px-3 py-2" />
-          <textarea value={generalFeedback.comments} onChange={(e) => setGeneralFeedback({ ...generalFeedback, comments: e.target.value })} placeholder="Comments" className="w-full rounded-lg border border-zinc-200 px-3 py-2" />
-          <p className="text-xs text-zinc-500">Your feedback updates account health signals and notifies your Customer Success team.</p>
-          <button onClick={submitGeneralFeedback} className="rounded-lg bg-primary px-4 py-2 text-white">Submit Feedback</button>
-        </div>
-        <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-          <h2 className="font-bold mb-2">Escalation</h2>
-          <div className="grid gap-3 md:grid-cols-3">
-            {(data?.escalationContacts || []).map((contact: any, idx: number) => (
-              <div key={idx} className="rounded-xl border border-zinc-200 p-3 text-sm">
-                <p className="font-bold">{contact.role}</p>
-                <p>{contact.name || 'Contact not configured'}</p>
-                {contact.email && <a className="text-primary underline" href={`mailto:${contact.email}`}>{contact.email}</a>}
-                {contact.phone && <p>{contact.phone}</p>}
+        )}
+
+        {activePage === 'Tickets' && (
+          <div className="space-y-6">
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold">Create Ticket</h2>
+              <input value={ticket.title} onChange={(e) => setTicket({ ...ticket, title: e.target.value })} placeholder="Title" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <textarea value={ticket.description} onChange={(e) => setTicket({ ...ticket, description: e.target.value })} placeholder="Describe your request" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <input value={ticket.attachmentUrl} onChange={(e) => setTicket({ ...ticket, attachmentUrl: e.target.value })} placeholder="Attachment URL (optional)" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+                Upload File (optional, max 5MB)
+                <input type="file" onChange={handleTicketFile} className="mt-2 block w-full text-xs" />
+                <span className="mt-1 block text-xs text-zinc-500">Files above 5MB should be shared with the Attachment URL field.</span>
+                {ticket.attachmentMeta && <span className="mt-1 block text-xs text-emerald-700">Attached: {ticket.attachmentMeta.name}</span>}
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <select value={ticket.ticketType} onChange={(e) => setTicket({ ...ticket, ticketType: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="issue">Issue</option><option value="task">Task</option><option value="feature_request">Feature Request</option></select>
+                <select value={ticket.priority} onChange={(e) => setTicket({ ...ticket, priority: e.target.value })} className="px-4 py-2 border border-zinc-200 rounded-lg"><option>Low</option><option>Medium</option><option>High</option></select>
               </div>
-            ))}
-            {(data?.escalationContacts || []).length === 0 && <p className="text-sm text-zinc-500">Escalation contacts are not configured yet.</p>}
-          </div>
-        </div>
-      </div>
+              <button onClick={createTicket} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Ticket</button>
+            </div>
 
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <h2 className="font-bold">Ticket Status</h2>
+                <button onClick={exportTickets} className="rounded-lg border border-zinc-200 px-3 py-2 text-sm hover:bg-zinc-50">Export Tickets</button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                <input value={ticketSearch} onChange={(e) => setTicketSearch(e.target.value)} placeholder="Search tickets" className="px-4 py-2 border border-zinc-200 rounded-lg" />
+                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="all">All statuses</option>{statusOptions.map((status: string) => (<option key={status} value={status}>{status}</option>))}</select>
+                <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="px-4 py-2 border border-zinc-200 rounded-lg"><option value="all">All types</option><option value="issue">Issue</option><option value="task">Task</option><option value="feature_request">Feature Request</option></select>
+              </div>
+              <div className="space-y-2">
+                {filteredTickets.map((t: any) => (<div key={t.id} className="text-sm text-zinc-700 flex items-center justify-between gap-3 rounded-lg border border-zinc-100 p-2"><span>{t.title} • {t.ticketType} • {t.priority} • {t.status}</span><button onClick={() => openTicketModal(t.id)} className="text-primary text-xs underline">Open</button></div>))}
+                {filteredTickets.length === 0 && <p className="text-sm text-zinc-500">No tickets match your filters.</p>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Knowledge Base' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-2">Knowledge Base</h2>
+            <input value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} placeholder="Search articles" className="mb-3 w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+            <div className="space-y-2">
+              {(data?.knowledgeBase || []).filter((article: any) => !kbSearch || `${article.title} ${article.category} ${article.content}`.toLowerCase().includes(kbSearch.toLowerCase())).map((article: any) => (
+                <details key={article.id} className="border border-zinc-200 rounded p-3"><summary className="font-medium cursor-pointer">{article.title} <span className="text-xs text-zinc-500">({article.category})</span></summary><p className="text-sm text-zinc-600 mt-2 whitespace-pre-wrap">{article.content}</p></details>
+              ))}
+              {(data?.knowledgeBase || []).length === 0 && <p className="text-sm text-zinc-500">No customer-facing articles are available.</p>}
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Feedback' && (
+          <div className="space-y-6">
+            {data?.quarterlyFeedbackDue && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2">
+                <h2 className="font-bold">Quarterly Feedback (Required This Quarter)</h2>
+                <textarea value={ticketFeedback.comments} onChange={(e) => setTicketFeedback({ ...ticketFeedback, comments: e.target.value })} placeholder="Share this quarter’s feedback" className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="number" min={1} max={5} value={ticketFeedback.csat} onChange={(e) => setTicketFeedback({ ...ticketFeedback, csat: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                  <input type="number" min={0} max={10} value={ticketFeedback.nps} onChange={(e) => setTicketFeedback({ ...ticketFeedback, nps: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                </div>
+                <button onClick={submitQuarterlyFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Quarterly Feedback</button>
+              </div>
+            )}
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold">General Feedback</h2>
+              <select value={generalFeedback.category} onChange={(e) => setGeneralFeedback({ ...generalFeedback, category: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg"><option>General</option><option>Product</option><option>Support</option><option>Renewal</option></select>
+              <input type="number" min={1} max={5} value={generalFeedback.rating} onChange={(e) => setGeneralFeedback({ ...generalFeedback, rating: Number(e.target.value) })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <textarea value={generalFeedback.comments} onChange={(e) => setGeneralFeedback({ ...generalFeedback, comments: e.target.value })} placeholder="Comments" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <button onClick={submitGeneralFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Feedback</button>
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Escalation' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-2">Escalation Contacts</h2>
+            <div className="space-y-2">
+              {(data?.escalationContacts || []).map((contact: any, idx: number) => (<div key={idx} className="rounded-lg border border-zinc-200 p-3 text-sm"><p className="font-semibold">{contact.name}</p><p>{contact.role}</p><p>{contact.email}</p><p>{contact.phone}</p></div>))}
+              {(data?.escalationContacts || []).length === 0 && <p className="text-sm text-zinc-500">No escalation contacts configured.</p>}
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Reports' && (
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Current Health</p><p className="text-2xl font-bold">{data?.account?.health || '—'}</p></div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-bold">{openTickets.length}</p></div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Renewal Date</p><p className="text-sm font-bold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
+          </div>
+        )}
+      </div>
       {showPasswordModal && (
         <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white border border-zinc-200 rounded-2xl shadow-2xl p-5 space-y-3">
@@ -375,7 +438,14 @@ export default function CustomerPortal() {
               <div className="flex justify-between items-center"><h3 className="text-lg font-bold text-brand-ink">Ticket</h3><button onClick={() => setSelectedTicket(null)}>✕</button></div>
               <input value={selectedTicket.title} onChange={(e) => setSelectedTicket({ ...selectedTicket, title: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
               <textarea value={selectedTicket.description || ''} onChange={(e) => setSelectedTicket({ ...selectedTicket, description: e.target.value })} className="w-full min-h-28 px-3 py-2 border border-zinc-200 rounded-lg" />
-              <input value={selectedTicket.attachmentUrl || ''} onChange={(e) => setSelectedTicket({ ...selectedTicket, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+              <div className="space-y-2">
+                <input value={selectedTicket.attachmentUrl || ''} onChange={(e) => setSelectedTicket({ ...selectedTicket, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                  Upload File (optional, max 5MB)
+                  <input type="file" onChange={handleSelectedTicketFile} className="mt-2 block w-full text-xs" />
+                  <span className="mt-1 block text-zinc-500">Use Attachment URL for files above 5MB.</span>
+                </label>
+              </div>
               <button onClick={saveTicket} className="px-4 py-2 bg-primary text-white rounded-lg">Save</button>
               <div className="space-y-2">
                 {comments.map((c) => (<div key={c.id} className="p-2 bg-zinc-50 border border-zinc-200 rounded-lg"><div className="text-xs text-zinc-500">{c.authorName} · {c.authorRole} · {new Date(c.createdAt).toLocaleString()}</div><p className="text-sm mt-1">{c.body}</p>{c.attachmentUrl && <a href={c.attachmentUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline">Attachment</a>}</div>))}

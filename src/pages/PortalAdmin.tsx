@@ -22,28 +22,23 @@ const defaultPortalConfig = {
   ],
 };
 
-const PORTAL_MODULES = ['Dashboard', 'Account Overview', 'Contacts', 'Success Plans', 'Goals', 'Tasks', 'QBRs', 'Tickets', 'Knowledge Base', 'Forms', 'Reports', 'Product Updates'];
-const RESOURCE_CATEGORIES = ['Documentation', 'Videos', 'Loom Recordings', 'Webinars', 'Product Roadmaps', 'Release Notes', 'External Links'];
+const PORTAL_MODULES = ['Dashboard', 'Account Overview', 'Contacts', 'QBRs', 'Tickets', 'Knowledge Base', 'Feedback', 'Escalation', 'Reports'];
 
 export default function PortalAdmin() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [portalUsers, setPortalUsers] = useState<any[]>([]);
-  const [links, setLinks] = useState<any[]>([]);
   const [portalConfig, setPortalConfig] = useState(defaultPortalConfig);
   const [userForm, setUserForm] = useState({ accountId: '', name: '', email: '', password: '', role: 'Customer Manager' });
-  const [linkForm, setLinkForm] = useState({ label: '', url: '', category: 'Documentation', description: '', icon: 'link' });
   const [message, setMessage] = useState('');
 
   const load = async () => {
-    const [a, u, l, c] = await Promise.all([
+    const [a, u, c] = await Promise.all([
       fetch('/api/accounts').then(r => r.json()),
       fetch('/api/admin/portal-users').then(r => r.json()),
-      fetch('/api/admin/portal-quick-links').then(r => r.json()),
       fetch('/api/admin/portal-config').then(r => r.json()).catch(() => defaultPortalConfig),
     ]);
     if (Array.isArray(a)) setAccounts(a);
     if (Array.isArray(u)) setPortalUsers(u);
-    if (Array.isArray(l)) setLinks(l);
     setPortalConfig({ ...defaultPortalConfig, ...(c || {}) });
   };
 
@@ -81,15 +76,6 @@ export default function PortalAdmin() {
     load();
   };
 
-  const createLink = async () => {
-    await fetch('/api/admin/portal-quick-links', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...linkForm, label: linkForm.label, url: linkForm.url }),
-    });
-    setLinkForm({ label: '', url: '', category: 'Documentation', description: '', icon: 'link' });
-    load();
-  };
 
   return (
     <div className="space-y-8 pb-12">
@@ -97,7 +83,7 @@ export default function PortalAdmin() {
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Platform Configuration</p>
           <h1 className="text-3xl font-bold text-zinc-900">Customer Portal Configuration</h1>
-          <p className="mt-1 max-w-3xl text-sm text-zinc-500">Manage portal branding, users, roles, navigation, resources, and self-service customer success experiences without removing existing portal login and quick-link functionality.</p>
+          <p className="mt-1 max-w-3xl text-sm text-zinc-500">Manage portal branding, users, roles, navigation, and self-service customer success experiences while using Knowledge Base as the single source of truth for resources.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <a href="/portal" target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-bold text-zinc-700 hover:bg-zinc-50"><Eye className="h-4 w-4" /> Preview Portal</a>
@@ -210,17 +196,6 @@ export default function PortalAdmin() {
           <input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} placeholder="Temporary password" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
           <button onClick={createUser} className="rounded-xl bg-primary px-4 py-2 font-bold text-white">Create Login</button>
         </section>
-
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm space-y-3">
-          <h2 className="font-bold text-zinc-900">Resource Center</h2>
-          <select value={linkForm.category} onChange={(e) => setLinkForm({ ...linkForm, category: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-4 py-2">
-            {RESOURCE_CATEGORIES.map((category) => <option key={category}>{category}</option>)}
-          </select>
-          <input value={linkForm.label} onChange={(e) => setLinkForm({ ...linkForm, label: e.target.value })} placeholder="Resource title" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
-          <input value={linkForm.description} onChange={(e) => setLinkForm({ ...linkForm, description: e.target.value })} placeholder="Description" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
-          <input value={linkForm.url} onChange={(e) => setLinkForm({ ...linkForm, url: e.target.value })} placeholder="https://..." className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
-          <button onClick={createLink} className="rounded-xl bg-primary px-4 py-2 font-bold text-white">Add Resource</button>
-        </section>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
@@ -228,12 +203,6 @@ export default function PortalAdmin() {
           <h2 className="font-bold text-zinc-900">Portal Users</h2>
           <div className="mt-3 space-y-2">
             {portalUsers.map((u) => <div key={u.id} className="rounded-xl bg-zinc-50 px-3 py-2 text-sm text-zinc-700">{u.name} ({u.email}) • {u.accountName}</div>)}
-          </div>
-        </section>
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="font-bold text-zinc-900">Resources</h2>
-          <div className="mt-3 space-y-2">
-            {links.map((l) => <div key={l.id} className="rounded-xl bg-zinc-50 px-3 py-2 text-sm text-zinc-700">{l.label} — {l.url}</div>)}
           </div>
         </section>
       </div>

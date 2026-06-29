@@ -25,7 +25,7 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 10000;
 
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '10mb' }));
   app.use(cookieParser());
 
   app.get("/api/auth/check-empty", async (req, res) => {
@@ -755,7 +755,8 @@ async function startServer() {
       const portalUser = (req as any).portalUser;
       const [account] = await db.select().from(accounts).where(eq(accounts.id, portalUser.accountId));
       const tickets = await db.select().from(supportTickets).where(eq(supportTickets.accountId, portalUser.accountId));
-      const links = await db.select().from(portalQuickLinks).where(eq(portalQuickLinks.isActive, true));
+      const contactRows = await db.select().from(accountContacts).where(eq(accountContacts.accountId, portalUser.accountId)).orderBy(accountContacts.name);
+      const qbrRows = await db.select().from(qbr).where(eq(qbr.accountId, portalUser.accountId)).orderBy(desc(qbr.scheduledDate));
       const [portalCfg] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'portal_config')).limit(1);
       let portalConfig: any = {};
       try { portalConfig = portalCfg?.dropdownOptions ? JSON.parse(portalCfg.dropdownOptions) : {}; } catch { portalConfig = {}; }
@@ -809,7 +810,8 @@ async function startServer() {
         tickets,
         pendingTasks: portalTasks,
         recentActions,
-        quickLinks: links,
+        contacts: contactRows,
+        qbrs: qbrRows,
         faqs: articles,
         knowledgeBase: articles,
         lastFeedback,

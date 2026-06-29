@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import Papa from 'papaparse';
 
 type Ticket = {
@@ -30,6 +30,7 @@ type Comment = {
 const STATUS_OPTIONS = ['To Do', 'In Progress', 'On Hold', 'Completed', 'Need More Information'];
 const WORK_TYPES = ['issue', 'task', 'feature_request'];
 const PRIORITIES = ['Low', 'Medium', 'High'];
+const MAX_TICKET_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export default function Tickets() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -100,6 +101,31 @@ export default function Tickets() {
     () => portalUsers.filter((p) => p.accountId === createForm.accountId),
     [portalUsers, createForm.accountId]
   );
+
+  const readAttachmentFile = (event: ChangeEvent<HTMLInputElement>, onLoad: (url: string) => void) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_TICKET_UPLOAD_BYTES) {
+      event.target.value = '';
+      setError('File size too large. Please use the Attachment URL field for files above 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => setError('Upload failed. Please retry or use the Attachment URL field.');
+    reader.onload = () => {
+      onLoad(String(reader.result || ''));
+      setError('');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateAttachmentFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readAttachmentFile(event, (url) => setCreateForm((current) => ({ ...current, attachmentUrl: url })));
+  };
+
+  const handleSelectedAttachmentFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readAttachmentFile(event, (url) => setSelected((current) => current ? { ...current, attachmentUrl: url } : current));
+  };
 
   const createTicket = async (e: FormEvent) => {
     e.preventDefault();
@@ -254,7 +280,14 @@ export default function Tickets() {
                   </select>
                   <input id="create-ticket-tags" value={createForm.tags} onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })} placeholder="Tags (comma separated)" className="px-3 py-2 border border-zinc-200 rounded-lg" />
                 </div>
-                <input id="create-ticket-attachment" value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <div className="space-y-2">
+                  <input id="create-ticket-attachment" value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                    Upload File (optional, max 5MB)
+                    <input type="file" onChange={handleCreateAttachmentFile} className="mt-2 block w-full text-xs" />
+                    <span className="mt-1 block text-zinc-500">Use Attachment URL for files above 5MB.</span>
+                  </label>
+                </div>
                 <button id="create-ticket-submit" className="px-4 py-2 rounded-lg bg-primary text-white">Create Ticket</button>
               </form>
             )}
@@ -265,7 +298,14 @@ export default function Tickets() {
                   <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Ticket Details</h2><button onClick={() => setSelected(null)}>✕</button></div>
                   <input value={selected.title} onChange={(e) => setSelected({ ...selected, title: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
                   <textarea value={selected.description || ''} onChange={(e) => setSelected({ ...selected, description: e.target.value })} className="w-full min-h-40 px-3 py-2 border border-zinc-200 rounded-lg" />
-                  <input value={selected.attachmentUrl || ''} onChange={(e) => setSelected({ ...selected, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <div className="space-y-2">
+                    <input value={selected.attachmentUrl || ''} onChange={(e) => setSelected({ ...selected, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                    <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                      Upload File (optional, max 5MB)
+                      <input type="file" onChange={handleSelectedAttachmentFile} className="mt-2 block w-full text-xs" />
+                      <span className="mt-1 block text-zinc-500">Use Attachment URL for files above 5MB.</span>
+                    </label>
+                  </div>
                   <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-3">
                     <h3 className="font-semibold text-zinc-800">Comments</h3>
                     <form onSubmit={addComment} className="space-y-2">
