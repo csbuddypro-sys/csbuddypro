@@ -1,0 +1,30 @@
+{
+  "name": "api-management",
+  "displayName": "API Management",
+  "version": "0.1.0",
+  "description": "Scaffold for public REST API key management, usage tracking, permission validation, audit logs, and OpenAPI documentation.",
+  "enabled": false,
+  "permissions": [
+    "api_keys:create",
+    "api_keys:regenerate",
+    "api_keys:revoke",
+    "api_usage:read",
+    "api_permissions:manage"
+  ],
+  "migrations": [],
+  "backend": {
+    "routes": [
+      "/api/api-keys",
+      "/api/accounts",
+      "/api/contacts",
+      "/api/dashboard",
+      "/api/kb/articles",
+      "/api/kb/categories"
+    ],
+    "services": ["api-key-auth", "rate-limiting", "permission-validation", "api-audit-logs"]
+  },
+  "frontend": {
+    "routes": ["/settings/api-management"],
+    "components": ["ApiKeyList", "ApiKeyPermissions", "ApiUsageTable"]
+  }
+}
