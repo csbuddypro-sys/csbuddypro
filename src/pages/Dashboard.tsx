@@ -10,10 +10,12 @@ import {
   Bell,
   ListTodo,
   Activity,
-  X
+  X,
+  ClipboardList
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
+import BrandLogo from '../components/BrandLogo';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
 const capabilityModules = [
@@ -123,6 +125,7 @@ export default function Dashboard() {
     <div className="space-y-8 pb-12">
       <div className="flex items-center justify-between">
         <div>
+          <BrandLogo className="mb-3 h-10 w-auto object-contain" showPowered />
           <h1 className="text-3xl font-bold text-zinc-900">CS Overview</h1>
           <p className="text-zinc-500 mt-1">Real-time performance metrics for your accounts</p>
         </div>
@@ -133,6 +136,7 @@ export default function Dashboard() {
     const rows = [
       { Metric: 'Total Accounts',  Value: dashboardCounts.totalAccounts },
       { Metric: 'Active Accounts', Value: dashboardCounts.activeAccounts },
+      { Metric: 'Onboarding Accounts', Value: dashboardCounts.onboardingAccounts },
       { Metric: 'Churned Accounts', Value: dashboardCounts.churnedAccounts },
       { Metric: 'At-Risk Accounts', Value: dashboardCounts.atRiskAccounts },
     ];
@@ -181,6 +185,14 @@ export default function Dashboard() {
           trend="up" 
           icon={Heart} 
           color="rose"
+        />
+        <MetricCard
+          title="Onboarding Accounts"
+          value={String(dashboardCounts.onboardingAccounts ?? 0)}
+          change="+0%"
+          trend="up"
+          icon={ClipboardList}
+          color="blue"
         />
         <MetricCard
   title="Churned Accounts"
