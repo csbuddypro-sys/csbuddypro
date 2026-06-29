@@ -108,7 +108,7 @@ export const accountAssignments = pgTable("account_assignments", {
   id: uuid("id").primaryKey().defaultRandom(),
   accountId: uuid("account_id").references(() => accounts.id).notNull(),
   csmId: uuid("csm_id").references(() => users.id).notNull(),
-  roleType: text("role_type").notNull(), // primary, secondary, payroll
+  roleType: text("role_type").notNull(), // primary, secondary, secondary2
   phone: text("phone"),
   assignedBy: uuid("assigned_by").references(() => users.id).notNull(),
   assignedAt: timestamp("assigned_at").defaultNow().notNull(),
@@ -176,6 +176,32 @@ export const playbookConfig = pgTable("playbook_config", {
   taskPriority: text("task_priority").default("Medium").notNull(),
   notificationSeverity: text("notification_severity").default("warning").notNull(),
   slaDays: integer("sla_days").default(7).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+
+export const dropdownTypes = pgTable("dropdown_types", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: text("key").notNull().unique(),
+  name: text("name").notNull(),
+  module: text("module").notNull(),
+  description: text("description"),
+  active: boolean("active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const dropdownValues = pgTable("dropdown_values", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  dropdownTypeId: uuid("dropdown_type_id").references(() => dropdownTypes.id).notNull(),
+  parentId: uuid("parent_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
