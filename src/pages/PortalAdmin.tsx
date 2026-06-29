@@ -15,6 +15,11 @@ const defaultPortalConfig = {
   customDomain: '',
   enabledModules: ['Dashboard', 'Account Overview', 'Tickets', 'Knowledge Base'],
   portalRoles: ['Portal Administrator', 'Customer Manager', 'Read Only'],
+  escalationContacts: [
+    { role: 'Customer Success Manager', name: '', email: '', phone: '' },
+    { role: 'Escalation Manager', name: '', email: '', phone: '' },
+    { role: 'Support Lead', name: '', email: '', phone: '' },
+  ],
 };
 
 const PORTAL_MODULES = ['Dashboard', 'Account Overview', 'Contacts', 'Success Plans', 'Goals', 'Tasks', 'QBRs', 'Tickets', 'Knowledge Base', 'Forms', 'Reports', 'Product Updates'];
@@ -155,6 +160,37 @@ export default function PortalAdmin() {
               <input type="checkbox" checked={portalConfig.enabledModules.includes(module)} onChange={() => toggleModule(module)} />
               {module}
             </label>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <h2 className="font-bold text-zinc-900">Escalation Contacts</h2>
+        <p className="mt-1 text-sm text-zinc-500">These contacts are shown in the customer portal Escalation page.</p>
+        <div className="mt-4 space-y-3">
+          {(portalConfig.escalationContacts || []).map((contact: any, index: number) => (
+            <div key={index} className="grid gap-2 md:grid-cols-4">
+              <input value={contact.role || ''} onChange={(e) => {
+                const next = [...(portalConfig.escalationContacts || [])];
+                next[index] = { ...next[index], role: e.target.value };
+                setPortalConfig({ ...portalConfig, escalationContacts: next });
+              }} placeholder="Role" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+              <input value={contact.name || ''} onChange={(e) => {
+                const next = [...(portalConfig.escalationContacts || [])];
+                next[index] = { ...next[index], name: e.target.value };
+                setPortalConfig({ ...portalConfig, escalationContacts: next });
+              }} placeholder="Name" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+              <input value={contact.email || ''} onChange={(e) => {
+                const next = [...(portalConfig.escalationContacts || [])];
+                next[index] = { ...next[index], email: e.target.value };
+                setPortalConfig({ ...portalConfig, escalationContacts: next });
+              }} placeholder="Email" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+              <input value={contact.phone || ''} onChange={(e) => {
+                const next = [...(portalConfig.escalationContacts || [])];
+                next[index] = { ...next[index], phone: e.target.value };
+                setPortalConfig({ ...portalConfig, escalationContacts: next });
+              }} placeholder="Phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+            </div>
           ))}
         </div>
       </section>

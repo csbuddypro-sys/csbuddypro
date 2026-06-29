@@ -756,11 +756,21 @@ async function startServer() {
       const [account] = await db.select().from(accounts).where(eq(accounts.id, portalUser.accountId));
       const tickets = await db.select().from(supportTickets).where(eq(supportTickets.accountId, portalUser.accountId));
       const links = await db.select().from(portalQuickLinks).where(eq(portalQuickLinks.isActive, true));
+      const [portalCfg] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'portal_config')).limit(1);
+      let portalConfig: any = {};
+      try { portalConfig = portalCfg?.dropdownOptions ? JSON.parse(portalCfg.dropdownOptions) : {}; } catch { portalConfig = {}; }
       const faqRows = await db.select().from(fieldConfig).where(and(eq(fieldConfig.section, 'knowledge_base'), eq(fieldConfig.isActive, true))).orderBy(fieldConfig.sortOrder);
       const feedbackRows = await db.select({ createdAt: customerFeedback.createdAt, customData: customerFeedback.customData })
         .from(customerFeedback)
         .where(eq(customerFeedback.accountId, portalUser.accountId))
         .orderBy(desc(customerFeedback.createdAt));
+      const portalTasks = await db.select().from(tasks)
+        .where(and(eq(tasks.accountId, portalUser.accountId), eq(tasks.status, 'Open')))
+        .orderBy(desc(tasks.createdAt));
+      const recentActions = await db.select().from(interactions)
+        .where(eq(interactions.accountId, portalUser.accountId))
+        .orderBy(desc(interactions.createdAt))
+        .limit(8);
       const now = new Date();
       const quarterStart = new Date(Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3, 1));
       const quarterlyFeedbackSubmitted = feedbackRows.some((f: any) => {
@@ -769,16 +779,23 @@ async function startServer() {
         const meta = String(f.customData || '').toLowerCase();
         return meta.includes('portal_ticket') || meta.includes('portal_quarterly');
       });
-      const faqs = faqRows.map((r: any) => {
+      const articles = faqRows.map((r: any) => {
         let meta: any = {};
         try { meta = JSON.parse(String(r.dropdownOptions || '')); } catch { meta = {}; }
         return {
           id: r.id,
           question: meta.title || r.fieldLabel,
+          title: meta.title || r.fieldLabel,
           answer: meta.content || String(r.dropdownOptions || ''),
-          showInPortalHelp: meta.visibility === 'public' || String(r.fieldType || '').toLowerCase() === 'true',
+          content: meta.content || String(r.dropdownOptions || ''),
+          category: meta.category || 'General',
+          subcategory: meta.subcategory || '',
+          tags: Array.isArray(meta.tags) ? meta.tags : [],
+          visibility: meta.visibility || (String(r.fieldType || '').toLowerCase() === 'true' ? 'both' : 'internal'),
+          showInPortalHelp: ['public', 'customer', 'both'].includes(String(meta.visibility || '').toLowerCase()) || String(r.fieldType || '').toLowerCase() === 'true',
         };
       }).filter((x: any) => x.showInPortalHelp);
+      const lastFeedback = feedbackRows[0] || null;
       res.json({
         user: { id: portalUser.id, name: portalUser.name, email: portalUser.email },
         account: account ? {
@@ -790,8 +807,14 @@ async function startServer() {
           health: account.health,
         } : null,
         tickets,
+        pendingTasks: portalTasks,
+        recentActions,
         quickLinks: links,
-        faqs,
+        faqs: articles,
+        knowledgeBase: articles,
+        lastFeedback,
+        portalConfig,
+        escalationContacts: Array.isArray(portalConfig.escalationContacts) ? portalConfig.escalationContacts : [],
         quarterlyFeedbackDue: !quarterlyFeedbackSubmitted,
       });
     } catch (err) {
@@ -852,7 +875,7 @@ async function startServer() {
   app.post("/api/portal/tickets", authenticatePortal, async (req, res) => {
     try {
       const portalUser = (req as any).portalUser;
-      const { title, description, ticketType, priority, attachmentUrl, tags } = req.body || {};
+      const { title, description, ticketType, priority, attachmentUrl, attachmentMeta, tags } = req.body || {};
       if (!title) return res.status(400).json({ error: "Title is required" });
       const [account] = await db.select({ tier: accounts.tier }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
       const normalizedTier = normalizeAccountTier(account?.tier);
@@ -873,10 +896,20 @@ async function startServer() {
         priority: priority || 'Medium',
         status: 'To Do',
         attachmentUrl: attachmentUrl || '',
-        tags: tags || '',
+        tags: JSON.stringify({ tags: tags || '', attachmentMeta: attachmentMeta || null }),
         createdAt: new Date(),
         updatedAt: new Date(),
       }).returning();
+      await db.insert(interactions).values({
+        id: crypto.randomUUID(),
+        accountId: portalUser.accountId,
+        userId: portalUser.id,
+        type: 'portal_ticket_created',
+        date: new Date(),
+        summary: `Portal ticket created: ${title}`,
+        nextAction: null,
+        createdAt: new Date(),
+      });
       await recomputeAndPersistHealth(portalUser.accountId, 'ticket_created_portal', portalUser.id);
       const slaDueAt = new Date(new Date(row.createdAt).getTime() + slaDays * 24 * 60 * 60 * 1000);
       res.json({ ...row, accountTier: normalizedTier, slaDays, slaDueAt, slaBreached: false });
@@ -941,19 +974,54 @@ async function startServer() {
   app.post("/api/portal/feedback", authenticatePortal, async (req, res) => {
     try {
       const portalUser = (req as any).portalUser;
-      const { ticketId, feedback, csat, nps, source } = req.body || {};
+      const { ticketId, feedback, comments, csat, nps, source, category, overallExperience, communication, resolutionTime, productSatisfaction } = req.body || {};
+      const structuredScores = {
+        overallExperience: Number(overallExperience || csat || 5),
+        communication: Number(communication || csat || 5),
+        resolutionTime: Number(resolutionTime || csat || 5),
+        productSatisfaction: Number(productSatisfaction || csat || 5),
+      };
+      const averageScore = Math.round((structuredScores.overallExperience + structuredScores.communication + structuredScores.resolutionTime + structuredScores.productSatisfaction) / 4);
       const [row] = await db.insert(customerFeedback).values({
         id: crypto.randomUUID(),
         accountId: portalUser.accountId,
-        csat: csat !== undefined ? Number(csat) : null,
+        csat: csat !== undefined ? Number(csat) : averageScore,
         nps: nps !== undefined ? Number(nps) : null,
-        feedback: String(feedback || '').trim() || null,
+        feedback: String(comments || feedback || '').trim() || null,
         submittedBy: null,
-        customData: JSON.stringify({ source: source || 'portal_ticket', ticketId: ticketId || null }),
+        customData: JSON.stringify({ source: source || (ticketId ? 'portal_ticket' : 'portal_general'), category: category || null, ticketId: ticketId || null, scores: structuredScores }),
         createdAt: new Date(),
       }).returning();
+      await recomputeAndPersistHealth(portalUser.accountId, 'portal_feedback', portalUser.id);
+      await db.insert(interactions).values({
+        id: crypto.randomUUID(),
+        accountId: portalUser.accountId,
+        userId: portalUser.id,
+        type: ticketId ? 'portal_ticket_feedback' : 'portal_feedback',
+        date: new Date(),
+        summary: `${ticketId ? 'Ticket' : 'General'} feedback submitted (${averageScore}/5): ${String(comments || feedback || '').slice(0, 180)}`,
+        nextAction: averageScore <= 3 ? 'Review customer feedback and follow up' : null,
+        createdAt: new Date(),
+      });
+      const [account] = await db.select({ csmId: accounts.csmId, name: accounts.name }).from(accounts).where(eq(accounts.id, portalUser.accountId)).limit(1);
+      const assignmentRows = await db.select({ csmId: accountAssignments.csmId }).from(accountAssignments).where(and(eq(accountAssignments.accountId, portalUser.accountId), eq(accountAssignments.isActive, true)));
+      const notifyUserIds = Array.from(new Set([account?.csmId, ...assignmentRows.map((a) => a.csmId)].filter(Boolean)));
+      for (const userId of notifyUserIds) {
+        await db.insert(notifications).values({
+          id: crypto.randomUUID(),
+          userId,
+          accountId: portalUser.accountId,
+          title: 'Customer portal feedback submitted',
+          message: `${portalUser.name} submitted feedback for ${account?.name || 'an account'} with an average score of ${averageScore}/5.`,
+          severity: averageScore <= 3 ? 'warning' : 'info',
+          source: 'portal_feedback',
+          isRead: false,
+          createdAt: new Date(),
+        });
+      }
       res.status(201).json(row);
-    } catch {
+    } catch (err) {
+      console.error('Failed to submit portal feedback:', err);
       res.status(500).json({ error: "Failed to submit feedback" });
     }
   });
@@ -3697,7 +3765,7 @@ async function startServer() {
       sectionName: String(body.sectionName || body.section || current?.sectionName || '').trim(),
       tags,
       status: ['draft', 'review', 'published', 'archived'].includes(status) ? status : 'draft',
-      visibility: ['public', 'internal', 'role-based'].includes(visibility) ? visibility : 'internal',
+      visibility: ['public', 'internal', 'role-based', 'customer', 'both'].includes(visibility) ? visibility : 'internal',
       roleVisibility: Array.isArray(body.roleVisibility) ? body.roleVisibility : (current?.roleVisibility || ['admin', 'csm']),
       authorName: current?.authorName || user?.name || 'CSBuddyPro Team',
       authorId: current?.authorId || user?.id || null,

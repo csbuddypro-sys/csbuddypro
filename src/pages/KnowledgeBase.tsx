@@ -305,9 +305,9 @@ export default function KnowledgeBase() {
                     <option value="archived">Archived</option>
                   </select>
                   <select value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value })} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm">
-                    <option value="internal">Internal</option>
-                    <option value="public">Public</option>
-                    <option value="role-based">Role-Based</option>
+                    <option value="internal">Internal Only</option>
+                    <option value="customer">Customer Only</option>
+                    <option value="both">Both</option>
                   </select>
                 </div>
                 <textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="Rich text / HTML article body" className="min-h-40 w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
