@@ -117,6 +117,8 @@ async function startServer() {
   };
   const isValidAccountStatus = (status: any) => ALLOWED_ACCOUNT_STATUSES.includes(normalizeLifecycleStatus(status));
   const isArchivedAccount = (account: any) => normalizeLifecycleStatus(account?.lifecycleStage || account?.status) === 'archived';
+  const isChurnedAccount = (account: any) => normalizeLifecycleStatus(account?.lifecycleStage || account?.status) === 'churned';
+  const isDashboardPortfolioAccount = (account: any) => !isArchivedAccount(account) && !isChurnedAccount(account);
 
   const normalizeAssignmentRole = (role: any) => {
     const value = String(role || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
@@ -1769,6 +1771,14 @@ async function startServer() {
       currencySymbol: String(cfg.currencySymbol || '$'),
     };
   };
+
+  const formatCurrencyCompact = (value: number, currencyCode: string, maximumFractionDigits = 1) =>
+    new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currencyCode,
+      notation: 'compact',
+      maximumFractionDigits,
+    }).format(Number(value || 0));
 
   const DEFAULT_BRANDING = {
     companyName: 'CSBuddyPro',
@@ -4924,15 +4934,17 @@ async function startServer() {
     try {
       const allAccountRows = await db.select().from(accounts);
       const allAccounts    = allAccountRows.filter((account) => !isArchivedAccount(account));
+      const portfolioAccounts = allAccounts.filter(isDashboardPortfolioAccount);
+      const currencySettings = await readCurrencySettings();
       const allUsers       = await db.select().from(users).where(eq(users.role, 'csm'));
       const allAssignments = await db.select().from(accountAssignments).where(eq(accountAssignments.isActive, true));
       const allTickets = await db.select().from(supportTickets);
 
-      const totalArr   = allAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
-      const avgHealth  = allAccounts.length > 0
-        ? Math.round(allAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / allAccounts.length)
+      const totalArr   = portfolioAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
+      const avgHealth  = portfolioAccounts.length > 0
+        ? Math.round(portfolioAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / portfolioAccounts.length)
         : 0;
-      const churnRiskArr = allAccounts
+      const churnRiskArr = portfolioAccounts
         .filter(acc => (acc.health || 0) < 50)
         .reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
 
@@ -4940,35 +4952,36 @@ async function startServer() {
         const userAssignments = allAssignments.filter(a => a.csmId === user.id);
         const userAccountIds  = userAssignments.map(a => a.accountId);
         const userAccounts    = allAccounts.filter(acc => userAccountIds.includes(acc.id));
-        const userArr         = userAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
+        const userPortfolioAccounts = userAccounts.filter(isDashboardPortfolioAccount);
+        const userArr         = userPortfolioAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
         const userChurnedArr  = userAccounts
           .filter((acc: any) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'churned')
           .reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
         const userNrr = userArr > 0 ? Number((((userArr - userChurnedArr) / userArr) * 100).toFixed(2)) : 100;
-        const userAvgHealth   = userAccounts.length > 0
-          ? Math.round(userAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / userAccounts.length)
+        const userAvgHealth   = userPortfolioAccounts.length > 0
+          ? Math.round(userPortfolioAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / userPortfolioAccounts.length)
           : 0;
-        return { name: user.name, accounts: userAccounts.length, arr: `$${(userArr / 1000000).toFixed(1)}M`, health: userAvgHealth, nrr: userNrr };
+        return { name: user.name, accounts: userPortfolioAccounts.length, arr: formatCurrencyCompact(userArr, currencySettings.currencyCode), health: userAvgHealth, nrr: userNrr };
       }));
 
       const healthData = [
-        { name: 'Advocacy', value: allAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
-        { name: 'Green', value: allAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
-        { name: 'Amber', value: allAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
-        { name: 'Red',   value: allAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
+        { name: 'Advocacy', value: portfolioAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
+        { name: 'Green', value: portfolioAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
+        { name: 'Amber', value: portfolioAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
+        { name: 'Red',   value: portfolioAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
       ];
 
-      const atRisk = allAccounts
+      const atRisk = portfolioAccounts
         .filter(a => (a.health || 0) < 60)
         .sort((a, b) => (a.health || 0) - (b.health || 0))
         .slice(0, 5)
         .map(a => ({
-          name: a.name, arr: `$${(Number(a.arr || 0) / 1000).toFixed(0)}k`,
+          name: a.name, arr: formatCurrencyCompact(Number(a.arr || 0), currencySettings.currencyCode, 0),
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
 
-      const activeAccounts = allAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'live').length;
-      const onboardingAccounts = allAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'onboarding').length;
+      const activeAccounts = portfolioAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'live').length;
+      const onboardingAccounts = portfolioAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'onboarding').length;
       const churnedAccounts = allAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'churned');
       const closedAccounts = allAccounts.filter((acc) => normalizeLifecycleStatus(acc.lifecycleStage || acc.status) === 'closed').length;
       const totalChurnedArr = churnedAccounts.reduce((s: number, acc: any) => s + Number(acc.arr || 0), 0);
@@ -4992,16 +5005,16 @@ async function startServer() {
       const avgModuleAdoption = moduleAdoption.length ? Math.round(moduleAdoption.reduce((a: number, b: number) => a + b, 0) / moduleAdoption.length) : null;
 
       res.json({
-        totalAccounts: allAccounts.length,
+        totalAccounts: portfolioAccounts.length,
         activeAccounts,
         onboardingAccounts,
         churnedAccounts: churnedAccounts.length,
         closedAccounts,
         totalCsms: allUsers.length,
-        totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
+        totalArr: formatCurrencyCompact(totalArr, currencySettings.currencyCode),
         activeCsms: allUsers.length,
         avgHealth: `${avgHealth}%`,
-        churnRisk: `$${(churnRiskArr / 1000).toFixed(0)}k`,
+        churnRisk: formatCurrencyCompact(churnRiskArr, currencySettings.currencyCode, 0),
         ticketMetrics: {
           total: allTickets.length,
           open: allTickets.filter((t: any) => !['resolved', 'closed', 'completed'].includes(String(t.status || '').toLowerCase())).length,
@@ -5089,22 +5102,24 @@ async function startServer() {
 
       const unreadNotifications = userNotifications.filter(n => !n.isRead).slice(0, 12);
 
-      const totalArr  = myAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
-      const avgHealth = myAccounts.length > 0
-        ? Math.round(myAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / myAccounts.length)
+      const portfolioAccounts = myAccounts.filter(isDashboardPortfolioAccount);
+      const currencySettings = await readCurrencySettings();
+      const totalArr  = portfolioAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
+      const avgHealth = portfolioAccounts.length > 0
+        ? Math.round(portfolioAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / portfolioAccounts.length)
         : 0;
       const healthData = [
-        { name: 'Advocacy', value: myAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
-        { name: 'Green', value: myAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
-        { name: 'Amber', value: myAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
-        { name: 'Red',   value: myAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
+        { name: 'Advocacy', value: portfolioAccounts.filter(a => (a.health || 0) >= 90).length, color: '#8b5cf6' },
+        { name: 'Green', value: portfolioAccounts.filter(a => (a.health || 0) >= 70 && (a.health || 0) < 90).length, color: '#10b981' },
+        { name: 'Amber', value: portfolioAccounts.filter(a => (a.health || 0) >= 40 && (a.health || 0) < 70).length, color: '#f59e0b' },
+        { name: 'Red',   value: portfolioAccounts.filter(a => (a.health || 0) < 40).length,  color: '#f43f5e' },
       ];
-      const atRisk = myAccounts
+      const atRisk = portfolioAccounts
         .filter(a => (a.health || 0) < 60)
         .sort((a, b) => (a.health || 0) - (b.health || 0))
         .slice(0, 5)
         .map(a => ({
-          name: a.name, arr: `$${(Number(a.arr || 0) / 1000).toFixed(0)}k`,
+          name: a.name, arr: formatCurrencyCompact(Number(a.arr || 0), currencySettings.currencyCode, 0),
           health: a.health, reason: (a.health || 0) < 40 ? 'Critical Health' : 'Low Adoption',
         }));
 
@@ -5143,8 +5158,8 @@ async function startServer() {
         });
 
       res.json({
-        totalAccounts: myAccounts.length,
-        totalArr: `$${(totalArr / 1000000).toFixed(1)}M`,
+        totalAccounts: portfolioAccounts.length,
+        totalArr: formatCurrencyCompact(totalArr, currencySettings.currencyCode),
         avgHealth: `${avgHealth}%`,
         healthData,
         atRisk,
@@ -5177,12 +5192,13 @@ async function startServer() {
         scopedAccounts = myAccountIds.length === 0 ? [] : (await db.select().from(accounts).where(inArray(accounts.id, myAccountIds))).filter((account) => !isArchivedAccount(account));
       }
 
-      const totalAccounts = scopedAccounts.length;
-      const activeAccounts = scopedAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'live').length;
-      const onboardingAccounts = scopedAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'onboarding').length;
+      const portfolioAccounts = scopedAccounts.filter(isDashboardPortfolioAccount);
+      const totalAccounts = portfolioAccounts.length;
+      const activeAccounts = portfolioAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'live').length;
+      const onboardingAccounts = portfolioAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'onboarding').length;
       const churnedAccounts = scopedAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'churned').length;
       const closedAccounts = scopedAccounts.filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'closed').length;
-      const atRiskAccounts = scopedAccounts.filter((a) => ['live', 'onboarding'].includes(normalizeLifecycleStatus(a.lifecycleStage || a.status)) && Number(a.health || 0) < 60).length;
+      const atRiskAccounts = portfolioAccounts.filter((a) => Number(a.health || 0) < 60).length;
       const quarterBuckets: Record<string, number> = {};
       scopedAccounts
         .filter((a) => normalizeLifecycleStatus(a.lifecycleStage || a.status) === 'churned')
