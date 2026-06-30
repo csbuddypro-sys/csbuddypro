@@ -18,6 +18,7 @@ export default function ChurnRecords() {
   const [rows, setRows] = useState<ChurnAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [currencyCode, setCurrencyCode] = useState('USD');
 
   useEffect(() => {
     (async () => {
@@ -25,6 +26,8 @@ export default function ChurnRecords() {
         const res = await fetch('/api/churn');
         const data = await res.json();
         if (res.ok && Array.isArray(data)) setRows(data);
+        const currency = await fetch('/api/settings').then(r => r.json()).catch(() => ({}));
+        setCurrencyCode((currency?.currencyCode || 'USD').toUpperCase());
       } finally {
         setLoading(false);
       }
@@ -37,6 +40,14 @@ export default function ChurnRecords() {
   }), [rows, search]);
 
   const totalArrLost = rows.reduce((s, r) => s + Number(r.arr || 0), 0);
+
+  const formatMoney = (value: number) => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode, maximumFractionDigits: 0 }).format(Number(value || 0));
+    } catch {
+      return `$${Number(value || 0).toLocaleString()}`;
+    }
+  };
 
   const exportCsv = () => exportToCSV(filtered.map((r) => ({
     account: r.accountName,
@@ -63,7 +74,7 @@ export default function ChurnRecords() {
       <div className="bg-white rounded-2xl border border-zinc-200 p-5 flex items-center gap-3">
         <TrendingDown className="w-4 h-4 text-rose-600" />
         <span className="text-sm text-zinc-500">ARR at churn:</span>
-        <span className="text-xl font-semibold text-zinc-900">${totalArrLost.toLocaleString()}</span>
+        <span className="text-xl font-semibold text-zinc-900">{formatMoney(totalArrLost)}</span>
       </div>
 
       <div className="relative">
@@ -89,7 +100,7 @@ export default function ChurnRecords() {
                 <td className="px-5 py-3 font-medium">{r.accountName}</td>
                 <td className="px-5 py-3">{r.csmName || '—'}</td>
                 <td className="px-5 py-3">{r.churnDate ? format(new Date(r.churnDate), 'dd MMM yyyy') : '—'}</td>
-                <td className="px-5 py-3">${Number(r.arr || 0).toLocaleString()}</td>
+                <td className="px-5 py-3">{formatMoney(Number(r.arr || 0))}</td>
                 <td className="px-5 py-3">{r.offboardingCompleted ? 'Completed' : 'Pending'}</td>
                 <td className="px-5 py-3">
                   {!r.offboardingCompleted ? (

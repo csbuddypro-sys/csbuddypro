@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import InteractionLog from '../components/InteractionLog';
+import { DEFAULT_STATUS_FRAMEWORK } from '../platform/statusFramework';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 const CRM_CONTACT_ROLES = [
@@ -26,7 +27,7 @@ const CRM_CONTACT_ROLES = [
 
 const DEFAULT_DETAIL_FIELDS = [
   { id: 'detail-name', fieldKey: 'name', fieldLabel: 'Account Name', fieldType: 'text', isCustom: false, section: 'accounts' },
-  { id: 'detail-status', fieldKey: 'status', fieldLabel: 'Status', fieldType: 'text', isCustom: false, section: 'accounts' },
+  { id: 'detail-status', fieldKey: 'status', fieldLabel: 'Lifecycle Stage', fieldType: 'text', isCustom: false, section: 'accounts' },
   { id: 'detail-tier', fieldKey: 'tier', fieldLabel: 'Tier', fieldType: 'text', isCustom: false, section: 'accounts' },
   { id: 'detail-health', fieldKey: 'health', fieldLabel: 'Health', fieldType: 'number', isCustom: false, section: 'accounts' },
   { id: 'detail-arr', fieldKey: 'arr', fieldLabel: 'ARR', fieldType: 'number', isCustom: false, section: 'accounts' },
@@ -76,10 +77,11 @@ export default function AccountDetail() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [healthTimeline, setHealthTimeline] = useState<any[]>([]);
   const [currencyCode, setCurrencyCode] = useState('USD');
+  const [statusFramework, setStatusFramework] = useState(DEFAULT_STATUS_FRAMEWORK);
 
   const fetchData = useCallback(async () => {
     try {
-      const [accountRes, breakdownRes, assignmentsRes, contactsRes, configRes, csmsRes, meRes, activityRes, historyRes] = await Promise.all([
+      const [accountRes, breakdownRes, assignmentsRes, contactsRes, configRes, csmsRes, meRes, activityRes, historyRes, statusRes] = await Promise.all([
         fetch(`/api/accounts/${id}`),
         fetch(`/api/accounts/${id}/health-breakdown`),
         fetch(`/api/accounts/${id}/assignments`),
@@ -88,7 +90,8 @@ export default function AccountDetail() {
         fetch(`/api/csm-users`),
         fetch(`/api/me`),
         fetch(`/api/accounts/${id}/activity`),
-        fetch(`/api/accounts/${id}/health-history`)
+        fetch(`/api/accounts/${id}/health-history`),
+        fetch('/api/status-framework'),
       ]);
 
       if (accountRes.ok)     setAccount(await accountRes.json());
@@ -100,6 +103,7 @@ export default function AccountDetail() {
       if (meRes.ok)          setCurrentUser(await meRes.json());
       if (activityRes.ok)    { const d = await activityRes.json();    if (Array.isArray(d)) setActivityLogs(d); }
       if (historyRes.ok)     { const d = await historyRes.json();     if (Array.isArray(d)) setHealthTimeline(d); }
+      if (statusRes.ok)      { const d = await statusRes.json();      if (d?.lifecycleStages && d?.healthStatuses && d?.onboardingStatuses) setStatusFramework(d); }
     } catch (err) {
       console.error('Error fetching account data:', err);
     } finally {
@@ -178,10 +182,14 @@ export default function AccountDetail() {
         return;
       }
       const keys = Array.from(new Set(exportRows.flatMap((r: any) => Object.keys(r))));
-      const csv = [keys.join(','), ...exportRows.map((r: any) => keys.map((k) => {
+      const escapeCsv = (value: any) => {
+        const val = value === undefined || value === null ? '' : String(value);
+        return /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+      };
+      const csv = [keys.map(escapeCsv).join(','), ...exportRows.map((r: any) => keys.map((k) => {
         const val = r[k] === undefined || r[k] === null ? '' : String(r[k]);
-        return /[\",\\n]/.test(val) ? `\"${val.replace(/\"/g, '\"\"')}\"` : val;
-      }).join(','))].join('\\n');
+        return escapeCsv(val);
+      }).join(','))].join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -295,14 +303,30 @@ export default function AccountDetail() {
 
     const onChange = (val: any) => {
       if (isCustom) setEditForm({ ...editForm, customData: { ...editForm.customData, [field.fieldKey]: val } });
+      else if (field.fieldKey === 'status' || field.fieldKey === 'lifecycleStage') setEditForm({ ...editForm, status: val, lifecycleStage: val });
       else setEditForm({ ...editForm, [field.fieldKey]: val });
     };
 
-    if (field.fieldKey === 'status') {
-      const options = ['Onboarding started', 'Onboarding completed', 'Self onboarding', 'Live', 'Paused', 'At-Risk', 'Churned'];
+    if (field.fieldKey === 'status' || field.fieldKey === 'lifecycleStage') {
       return (
         <select value={value || ''} onChange={e => onChange(e.target.value)} className="w-full px-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm focus:ring-2 focus:ring-primary outline-none">
-          {options.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+          {statusFramework.lifecycleStages.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      );
+    }
+
+    if (field.fieldKey === 'onboardingStage') {
+      return (
+        <select value={value || ''} onChange={e => onChange(e.target.value)} className="w-full px-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm focus:ring-2 focus:ring-primary outline-none">
+          {statusFramework.onboardingStatuses.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      );
+    }
+
+    if (field.fieldKey === 'riskStatus') {
+      return (
+        <select value={value || ''} onChange={e => onChange(e.target.value)} className="w-full px-4 py-2 bg-zinc-50 border border-zinc-200 rounded-lg text-sm focus:ring-2 focus:ring-primary outline-none">
+          {statusFramework.healthStatuses.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
       );
     }
@@ -446,14 +470,24 @@ export default function AccountDetail() {
     );
   }
 
-  // ✅ UPDATED: Payroll CSM can edit, Secondary CSM cannot
+  const normalizeAssignmentRole = (role: any) => {
+    const value = String(role || '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+    if (['payroll', 'payroll csm', 'payroll csa', 'secondary csa 2', 'secondary csm 2', 'secondary 2'].includes(value)) return 'secondary2';
+    if (value === 'secondary2') return 'secondary2';
+    return value;
+  };
+  const assignmentRoles = [
+    { key: 'primary', label: 'Primary CSA' },
+    { key: 'secondary', label: 'Secondary CSA' },
+    { key: 'secondary2', label: 'Secondary CSA 2' },
+  ];
   const isAdmin = currentUser?.role === 'admin';
   const myAssignment = assignments.find((a: any) => a.csmId === currentUser?.id);
-  const myRole = myAssignment?.roleType?.toLowerCase();
-  const canEdit = isAdmin || myRole === 'primary' || myRole === 'payroll';
+  const myRole = normalizeAssignmentRole(myAssignment?.roleType);
+  const canEdit = isAdmin || myRole === 'primary' || myRole === 'secondary2';
   const canLogInteraction = isAdmin || !!myAssignment; // all assigned CSMs can log
 
-  const getAssignment = (role: string) => assignments.find(a => String(a.roleType || '').toLowerCase() === role.toLowerCase());
+  const getAssignment = (role: string) => assignments.find(a => normalizeAssignmentRole(a.roleType) === normalizeAssignmentRole(role));
   const getContact = (type: string) => contacts.find(c => (c.contactType || '').toLowerCase() === type.toLowerCase());
 
   const actionItems = (() => {
@@ -497,55 +531,55 @@ export default function AccountDetail() {
     <div className="space-y-8 pb-12 relative">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
           <Link to="/accounts" className="p-2 hover:bg-zinc-100 rounded-lg text-zinc-500 transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-3xl font-bold text-zinc-900">{account.name}</h1>
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <h1 className="min-w-0 break-words text-2xl font-bold text-zinc-900 sm:text-3xl">{account.name}</h1>
               <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{account.status}</span>
               <span className="px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-medium">{normalizeTier(account.tier)}</span>
             </div>
-            <p className="text-zinc-500 mt-1">Account ID: {account.id}</p>
+            <p className="mt-1 break-all text-sm text-zinc-500">Account ID: {account.id}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto xl:justify-end">
           {canLogInteraction && (
-            <button onClick={() => navigate(`/qbr?accountId=${account.id}`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900 text-white rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors">
+            <button onClick={() => navigate(`/qbr?accountId=${account.id}`)} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-zinc-800">
               <Plus className="w-3.5 h-3.5" />
               New QBR
             </button>
           )}
-          <div className="flex items-center gap-2">
-            <button onClick={() => navigate(`/contacts`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => navigate(`/contacts`)} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium transition-colors hover:bg-zinc-50">
               <Users className="w-3.5 h-3.5" />
               Add Contact
             </button>
-            <button onClick={() => navigate(`/tickets`)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+            <button onClick={() => navigate(`/tickets`)} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium transition-colors hover:bg-zinc-50">
               <Plus className="w-3.5 h-3.5" />
               Create Ticket
             </button>
-            <button onClick={() => document.getElementById('activity-timeline')?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+            <button onClick={() => document.getElementById('activity-timeline')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium transition-colors hover:bg-zinc-50">
               <Clock className="w-3.5 h-3.5" />
               Log Activity
             </button>
           </div>
-          <div className="h-5 w-px bg-zinc-200 mx-1" />
-          <div className="flex items-center gap-2">
+          <div className="hidden h-5 w-px bg-zinc-200 mx-1 sm:block" />
+          <div className="flex flex-wrap items-center gap-2">
             {canEdit && (
-              <button onClick={handleEditAccount} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+              <button onClick={handleEditAccount} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium transition-colors hover:bg-zinc-50">
                 <Edit2 className="w-3.5 h-3.5" />
                 Edit
               </button>
             )}
-            <button onClick={handleExportAccount} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-50 transition-colors">
+            <button onClick={handleExportAccount} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium transition-colors hover:bg-zinc-50">
               <Download className="w-3.5 h-3.5" />
               Export
             </button>
             {isAdmin && (
-              <button onClick={() => setShowDeleteModal(true)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-lg text-xs font-semibold hover:bg-red-100 transition-colors">
+              <button onClick={() => setShowDeleteModal(true)} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100">
                 <Trash2 className="w-3.5 h-3.5" />
                 Delete
               </button>
@@ -568,12 +602,12 @@ export default function AccountDetail() {
               </h2>
             </div>
             <div className="space-y-4">
-              {['Primary', 'Secondary', 'Payroll'].map(role => {
+              {assignmentRoles.map(({ key: role, label }) => {
                 const assignment = getAssignment(role);
                 return (
                   <div key={role} className="p-3 rounded-xl border border-zinc-100 bg-zinc-50/50">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold text-zinc-400 uppercase">{role} CSA</span>
+                      <span className="text-xs font-bold text-zinc-400 uppercase">{label}</span>
                       {isAdmin && (
                         <select
                           className="text-[10px] bg-transparent border-none focus:ring-0 text-primary font-bold cursor-pointer"
@@ -617,9 +651,9 @@ export default function AccountDetail() {
             </h2>
             <div className="space-y-1">
               {effectiveStandardFields.map(field => (
-                <div key={field.id} className="flex items-center justify-between py-2 border-b border-zinc-50 last:border-0">
+                <div key={field.id} className="grid gap-1 py-2 sm:grid-cols-[minmax(120px,0.85fr)_minmax(0,1.15fr)] sm:items-start border-b border-zinc-50 last:border-0">
                   <span className="text-sm text-zinc-500">{field.fieldLabel}</span>
-                  <span className="text-sm font-semibold text-zinc-900">{renderField(field)}</span>
+                  <span className="min-w-0 break-words text-sm font-semibold text-zinc-900 sm:text-right">{renderField(field)}</span>
                 </div>
               ))}
             </div>
@@ -649,21 +683,21 @@ export default function AccountDetail() {
 
         {/* Left Main */}
         <div className="lg:order-1 lg:col-span-2 space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:gap-8">
 
             {/* Health Score */}
             <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
-              <div className="flex items-center justify-between mb-8">
+              <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <h2 className="text-lg font-bold text-zinc-900">Health Score</h2>
                   <p className="text-xs text-zinc-500">Current performance index</p>
                 </div>
-                <p className="text-4xl font-bold text-primary">{account.health ?? 0}</p>
+                <p className="shrink-0 break-words text-4xl font-bold text-primary">{account.health ?? 0}</p>
               </div>
               <div className="space-y-4">
                 {healthBreakdown.map(factor => (
                   <div key={factor.factorKey} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-col gap-1 text-xs sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-zinc-600">{factor.factorLabel}</span>
                       <span className="font-bold text-zinc-900">
                         {factor.score}
@@ -690,23 +724,23 @@ export default function AccountDetail() {
             {/* Financials */}
             <div className="bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm">
               <h2 className="text-lg font-bold text-zinc-900 mb-6">Financial Summary</h2>
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
                 <div className="p-4 rounded-xl bg-primary/5 border border-primary/10">
                   <p className="text-[10px] font-bold text-primary uppercase mb-1">ARR</p>
-                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.arr))}</p>
+                  <p className="break-words text-lg font-bold text-zinc-900 sm:text-xl">{formatMoney(Number(account.arr))}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100">
                   <p className="text-[10px] font-bold text-blue-600 uppercase mb-1">MRR</p>
-                  <p className="text-xl font-bold text-zinc-900">{formatMoney(Number(account.mrr))}</p>
+                  <p className="break-words text-lg font-bold text-zinc-900 sm:text-xl">{formatMoney(Number(account.mrr))}</p>
                 </div>
-                <div className="col-span-2 space-y-3">
-                  <div className="flex items-center justify-between text-sm">
+                <div className="space-y-3 sm:col-span-2">
+                  <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
                     <span className="text-zinc-500">Billing Cycle</span>
-                    <span className="font-semibold text-zinc-900">{account.billingCycle || 'N/A'}</span>
+                    <span className="break-words font-semibold text-zinc-900 sm:text-right">{account.billingCycle || 'N/A'}</span>
                   </div>
-                  <div className="flex items-center justify-between text-sm">
+                  <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
                     <span className="text-zinc-500">Renewal Date</span>
-                    <span className="font-semibold text-zinc-900">
+                    <span className="break-words font-semibold text-zinc-900 sm:text-right">
                       {account.renewalDate ? new Date(account.renewalDate).toLocaleDateString() : 'N/A'}
                     </span>
                   </div>
@@ -977,15 +1011,15 @@ export default function AccountDetail() {
           <div className="w-full max-w-lg bg-white rounded-2xl border border-zinc-200 shadow-2xl p-6 space-y-4">
             <h3 className="text-xl font-bold text-zinc-900">Delete Account</h3>
             <p className="text-sm text-zinc-600">
-              This will permanently delete the account. A backup CSV will be downloaded before deletion.
+              A backup CSV will be downloaded first. The account will then be archived, removed from active account lists, and preserved for audit/history.
             </p>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={deleteChecked} onChange={(e) => setDeleteChecked(e.target.checked)} />
-              I confirm I want to delete this account
+              I confirm I want to archive this account after downloading the backup
             </label>
             <div className="flex justify-end gap-2">
               <button onClick={() => { setShowDeleteModal(false); setDeleteChecked(false); }} className="px-4 py-2 border border-zinc-200 rounded-lg">Cancel</button>
-              <button onClick={handleDeleteAccount} disabled={!deleteChecked} className="px-4 py-2 bg-rose-600 text-white rounded-lg disabled:opacity-50">Backup & Delete</button>
+              <button onClick={handleDeleteAccount} disabled={!deleteChecked} className="px-4 py-2 bg-rose-600 text-white rounded-lg disabled:opacity-50">Backup & Archive</button>
             </div>
           </div>
         </div>
@@ -1017,7 +1051,7 @@ export default function AccountDetail() {
                       <h3 className={`text-sm font-bold text-zinc-900 uppercase tracking-widest border-l-4 ${sectionColors[section]} pl-3`}>
                         {sectionLabels[section]}
                       </h3>
-                      <div className="grid grid-cols-2 gap-6">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
                         {effectiveSectionFields.map(field => (
                           <div key={field.id} className="space-y-1.5">
                             <label className="text-xs font-bold text-zinc-500 uppercase">
@@ -1030,7 +1064,7 @@ export default function AccountDetail() {
                     </div>
                   );
                 })}
-                <div className="pt-8 border-t border-zinc-100 flex gap-3 sticky bottom-0 bg-white pb-8">
+                <div className="sticky bottom-0 flex flex-col gap-3 border-t border-zinc-100 bg-white pt-8 pb-8 sm:flex-row">
                   <button onClick={handleSaveAccount} className="flex-1 flex items-center justify-center gap-2 py-3 bg-zinc-900 text-white rounded-xl font-bold hover:bg-zinc-800 transition-colors shadow-lg shadow-zinc-200">
                     <Save className="w-4 h-4" />
                     Save Changes
