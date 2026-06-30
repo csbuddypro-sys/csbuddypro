@@ -3874,7 +3874,7 @@ async function startServer() {
         id: crypto.randomUUID(),
         fieldKey: `kb_${Date.now()}_${randomBytes(4).toString('hex')}`,
         fieldLabel: payload.title,
-        fieldType: payload.visibility === 'public' ? 'true' : 'false',
+        fieldType: 'text',
         showInTable: false,
         showInDetail: false,
         isRequired: false,
@@ -3900,7 +3900,7 @@ async function startServer() {
       const payload = buildKnowledgeBasePayload(req.body || {}, existing, (req as any).user);
       await db.update(fieldConfig).set({
         fieldLabel: payload.title,
-        fieldType: payload.visibility === 'public' ? 'true' : 'false',
+        fieldType: 'text',
         dropdownOptions: JSON.stringify(payload),
         isActive: payload.status !== 'archived',
         updatedAt: new Date(),
