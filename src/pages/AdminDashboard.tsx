@@ -8,6 +8,7 @@ import {
   Users, DollarSign, TrendingUp, Activity, Heart,
   AlertTriangle, ArrowUpRight, Settings, Layout,
   Calendar, TrendingDown, Clock, Zap, ShieldCheck,
+  KeyRound, Database, FileText, Bot, UsersRound, Workflow, BookOpen, Lock, Trophy,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import MetricCard from '../components/dashboard/MetricCard';
@@ -42,6 +43,61 @@ export default function AdminDashboard() {
     return val <= good ? 'text-emerald-600' : val <= warn ? 'text-amber-500' : 'text-rose-500';
   };
 
+  const adminSections = [
+    {
+      title: 'User & Security',
+      description: 'Control access, roles, and audit readiness.',
+      items: [
+        { label: 'User Management', path: '/admin/users', icon: Users },
+        { label: 'Roles & Permissions', path: '#roles-permissions', icon: Lock },
+        { label: 'Audit Logs', path: '#audit-logs', icon: ShieldCheck },
+        { label: 'Leaderboard Analytics', path: '/leaderboard', icon: Trophy },
+      ],
+    },
+    {
+      title: 'Customer Success Configuration',
+      description: 'Configure lifecycle, health score, and workflow behavior.',
+      items: [
+        { label: 'Lifecycle Configuration', path: '/settings/master-data', icon: Activity },
+        { label: 'Health Score Configuration', path: '/admin/health-config', icon: Heart },
+        { label: 'Workflow Configuration', path: '/settings/playbooks', icon: Workflow },
+        { label: 'Gamification Settings', path: '/admin/gamification', icon: Trophy },
+      ],
+    },
+    {
+      title: 'Data Configuration',
+      description: 'Manage dropdowns, fields, forms, and structured master data.',
+      items: [
+        { label: 'Dropdown Management', path: '/settings/master-data', icon: Database },
+        { label: 'Field & Form Configuration', path: '/admin/field-config', icon: FileText },
+      ],
+    },
+    {
+      title: 'Knowledge Base Configuration',
+      description: 'Organize categories, subcategories, sections, tags, and visibility.',
+      items: [
+        { label: 'Categories & Tags', path: '/settings/master-data', icon: BookOpen },
+        { label: 'Knowledge Base Articles', path: '/knowledge-base', icon: FileText },
+      ],
+    },
+    {
+      title: 'Integrations',
+      description: 'Manage public API access, webhooks, logs, and developer docs.',
+      items: [
+        { label: 'API Management', path: '/admin/api-management', icon: KeyRound },
+        { label: 'Webhook Management', path: '/admin/api-management#webhooks', icon: Zap },
+      ],
+    },
+    {
+      title: 'Platform Configuration',
+      description: 'Configure the customer portal and AI platform behavior.',
+      items: [
+        { label: 'Customer Portal Configuration', path: '/admin/portal', icon: UsersRound },
+        { label: 'AI Configuration', path: '/admin/ai-config', icon: Bot },
+      ],
+    },
+  ];
+
   return (
     <div className="space-y-8 pb-12">
 
@@ -56,6 +112,48 @@ export default function AdminDashboard() {
           Export Report
         </button>
       </div>
+
+      {/* Centralized Administration Hub */}
+      <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-wider text-primary">Administration Center</p>
+            <h2 className="text-2xl font-bold text-zinc-900">Single source of configuration</h2>
+            <p className="mt-1 text-sm text-zinc-500">Configure users, lifecycle rules, master data, Knowledge Base structure, integrations, portal settings, and AI from one hub.</p>
+          </div>
+          <Link to="/settings/master-data" className="inline-flex h-10 items-center justify-center rounded-xl bg-zinc-900 px-4 text-sm font-bold text-white hover:bg-zinc-800">Open Dropdown Management</Link>
+        </div>
+        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {adminSections.map((section) => (
+            <div key={section.title} className="rounded-2xl border border-zinc-100 bg-zinc-50 p-4">
+              <h3 className="font-bold text-zinc-900">{section.title}</h3>
+              <p className="mt-1 min-h-10 text-xs text-zinc-500">{section.description}</p>
+              <div className="mt-3 space-y-2">
+                {section.items.map((item) => (
+                  <Link key={item.label} to={item.path} className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-zinc-700 shadow-sm hover:text-primary">
+                    <item.icon className="h-4 w-4 text-primary" />
+                    {item.label}
+                    <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-zinc-400" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id="roles-permissions" className="grid gap-4 md:grid-cols-3">
+        {[
+          ['roles-permissions', 'Roles & Permissions', 'Admin and CSM roles remain active today; granular permissions are represented in the admin roadmap and API key scopes.'],
+          ['audit-logs', 'Audit Logs', 'Account/contact changes, API requests, and portal events are grouped here as the audit surface expands.'],
+          ['knowledge-configuration', 'Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Dropdown Management.'],
+        ].map(([id, title, body]) => (
+          <div id={id} key={title} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+            <p className="font-bold text-zinc-900">{title}</p>
+            <p className="mt-1 text-sm text-zinc-500">{body}</p>
+          </div>
+        ))}
+      </section>
 
       {/* Top KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
