@@ -2,37 +2,46 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: csbuddypro
-      POSTGRES_USER: csbuddypro
-      POSTGRES_PASSWORD: csbuddypro
+      POSTGRES_DB: ${POSTGRES_DB:-csbuddypro}
+      POSTGRES_USER: ${POSTGRES_USER:-csbuddypro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-csbuddypro}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-csbuddypro} -d ${POSTGRES_DB:-csbuddypro}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   backend:
     build:
       context: .
-      dockerfile: docker/Dockerfile.backend
+      dockerfile: backend/Dockerfile
     env_file: .env
     environment:
-      DATABASE_URL: postgres://csbuddypro:csbuddypro@db:5432/csbuddypro
-      PORT: 10000
-      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL_DOCKER:-postgres://csbuddypro:csbuddypro@db:5432/csbuddypro}
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-10000}
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
-      - "10000:10000"
+      - "${BACKEND_PORT:-10000}:10000"
+    volumes:
+      - backend_uploads:/app/uploads
     restart: unless-stopped
 
   frontend:
     build:
       context: .
-      dockerfile: docker/Dockerfile.frontend
+      dockerfile: frontend/Dockerfile
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      - "${FRONTEND_PORT:-8080}:80"
     restart: unless-stopped
 
 volumes:
   postgres_data:
+  backend_uploads:

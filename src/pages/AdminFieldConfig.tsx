@@ -4,13 +4,10 @@ import {
   Plus,
   Trash2,
   GripVertical,
-  Settings,
   Eye,
   EyeOff,
   CheckCircle2,
   AlertCircle,
-  ChevronRight,
-  Layout,
   Type,
   List,
   Calendar,
@@ -27,6 +24,8 @@ export default function AdminFieldConfig() {
   const [saving, setSaving] = useState(false);
   const [isAddingCustom, setIsAddingCustom] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [optionsField, setOptionsField] = useState<any | null>(null);
+  const [optionDraft, setOptionDraft] = useState('');
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [currencySaving, setCurrencySaving] = useState(false);
   const [newField, setNewField] = useState({
@@ -36,7 +35,6 @@ export default function AdminFieldConfig() {
     showInTable: false,
     showInDetail: true,
     isRequired: false,
-    dropdownOptions: '',
     isActive: true,
   });
 
@@ -45,7 +43,7 @@ export default function AdminFieldConfig() {
       .then(res => { if (!res.ok) throw new Error('Failed to fetch'); return res.json(); })
       .then(data => {
         if (Array.isArray(data)) {
-          setFields(data.map((f: any) => ({
+          setFields(data.filter((f: any) => !['portal', 'platform_config', 'knowledge_base', 'api_management'].includes(f.section)).map((f: any) => ({
             ...f,
             section: ['accounts', 'contacts', 'form_sales_handoff'].includes(f.section)
               ? f.section
@@ -139,7 +137,6 @@ export default function AdminFieldConfig() {
           showInTable: false,
           showInDetail: true,
           isRequired: false,
-          dropdownOptions: '',
           isActive: true,
         });
         fetchFields();
@@ -157,14 +154,37 @@ export default function AdminFieldConfig() {
     setFields(fields.map(f => f.id === id ? { ...f, fieldLabel: label } : f));
   };
 
-  const updateDropdownOptions = (id: string, raw: string) => {
-    const opts = raw.split(',').map((s: string) => s.trim()).filter(Boolean);
-    setFields(fields.map(f => f.id === id ? { ...f, dropdownOptions: JSON.stringify(opts) } : f));
+  const getDropdownOptions = (field: any): string[] => {
+    try {
+      const parsed = JSON.parse(field.dropdownOptions || '[]');
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return String(field.dropdownOptions || '').split(',').map((s: string) => s.trim()).filter(Boolean);
+    }
   };
 
-  const getDropdownOptionsString = (field: any): string => {
-    try { return JSON.parse(field.dropdownOptions || '[]').join(', '); }
-    catch { return field.dropdownOptions || ''; }
+  const saveDropdownOptions = (fieldId: string, options: string[]) => {
+    const seen = new Set<string>();
+    const clean = options.map((option) => option.trim()).filter((option) => {
+      const key = option.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    setFields(fields.map(f => f.id === fieldId ? { ...f, dropdownOptions: JSON.stringify(clean) } : f));
+    setOptionsField((current: any) => current?.id === fieldId ? { ...current, dropdownOptions: JSON.stringify(clean) } : current);
+  };
+
+  const addDropdownOption = () => {
+    if (!optionsField || !optionDraft.trim()) return;
+    const current = getDropdownOptions(optionsField);
+    saveDropdownOptions(optionsField.id, [...current, optionDraft]);
+    setOptionDraft('');
+  };
+
+  const removeDropdownOption = (option: string) => {
+    if (!optionsField) return;
+    saveDropdownOptions(optionsField.id, getDropdownOptions(optionsField).filter((item) => item !== option));
   };
 
   const deleteCustomField = (id: string, label: string) => {
@@ -203,8 +223,8 @@ export default function AdminFieldConfig() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-900">Field Configuration</h1>
-          <p className="text-zinc-500 mt-1">Manage fields separately for Accounts and Contacts.</p>
+          <h1 className="text-3xl font-bold text-zinc-900">Fields</h1>
+          <p className="text-zinc-500 mt-1">Define only the field name, field type, and target module. Dropdown options are managed from each dropdown field.</p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -261,8 +281,6 @@ export default function AdminFieldConfig() {
         <span className="font-semibold text-zinc-700">💡 Tips:</span>
         <span>Click field name to rename</span>
         <span>·</span>
-        <span>Edit dropdown options inline</span>
-        <span>·</span>
         <span>🗑 only appears on custom fields</span>
         <span>·</span>
         <span>Drag <GripVertical className="w-3 h-3 inline" /> to reorder</span>
@@ -291,9 +309,9 @@ export default function AdminFieldConfig() {
             {/* Column headers */}
             <div className="px-6 py-2 border-b border-zinc-50 grid grid-cols-12 gap-2 text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
               <div className="col-span-1" />
-              <div className="col-span-3">Field Label / Key</div>
-              <div className="col-span-4">Dropdown Options</div>
-              <div className="col-span-4">Visibility & Settings</div>
+              <div className="col-span-4">Field Name / Type</div>
+              <div className="col-span-3">Module</div>
+              <div className="col-span-4">Settings</div>
             </div>
 
             {sectionFields.length === 0 ? (
@@ -328,7 +346,7 @@ export default function AdminFieldConfig() {
                         </div>
 
                         {/* Label + key + type */}
-                        <div className="col-span-3">
+                        <div className="col-span-4">
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <TypeIcon className="w-3 h-3 text-zinc-400 shrink-0" />
                             <input
@@ -344,21 +362,12 @@ export default function AdminFieldConfig() {
                           </p>
                         </div>
 
-                        {/* Dropdown options editor */}
-                        <div className="col-span-4">
-                          {field.fieldType === 'dropdown' ? (
-                            <div>
-                              <input
-                                type="text"
-                                value={getDropdownOptionsString(field)}
-                                onChange={e => updateDropdownOptions(field.id, e.target.value)}
-                                placeholder="Option A, Option B, Option C"
-                                className="w-full text-xs px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
-                              />
-                              <p className="text-[10px] text-zinc-400 mt-0.5">Comma-separated</p>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-zinc-300 italic">—</p>
+                        <div className="col-span-3">
+                          <p className="text-xs font-semibold text-zinc-600 capitalize">{field.section?.replaceAll('_', ' ')}</p>
+                          {field.fieldType === 'dropdown' && (
+                            <button onClick={() => { setOptionsField(field); setOptionDraft(''); }} className="mt-1 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/10">
+                              Manage Options ({getDropdownOptions(field).length})
+                            </button>
                           )}
                         </div>
 
@@ -417,6 +426,37 @@ export default function AdminFieldConfig() {
           </div>
         );
       })}
+
+
+      {optionsField && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-900">Manage Options</h2>
+                <p className="text-xs text-zinc-500">{optionsField.fieldLabel}</p>
+              </div>
+              <button onClick={() => setOptionsField(null)} className="p-2 hover:bg-zinc-100 rounded-full"><X className="w-5 h-5 text-zinc-400" /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="flex gap-2">
+                <input value={optionDraft} onChange={(e) => setOptionDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addDropdownOption(); }} placeholder="Add option" className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
+                <button onClick={addDropdownOption} className="rounded-xl bg-primary px-3 py-2 text-sm font-bold text-white">Add</button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {getDropdownOptions(optionsField).length === 0 && <p className="text-sm text-zinc-400">No options yet.</p>}
+                {getDropdownOptions(optionsField).map((option) => (
+                  <span key={option} className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-700">
+                    {option}
+                    <button onClick={() => removeDropdownOption(option)} className="text-zinc-400 hover:text-rose-600"><Trash2 className="h-3 w-3" /></button>
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-zinc-500">Options are saved with this field after you click Save Configuration.</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Add Custom Field Modal ── */}
       {isAddingCustom && (
@@ -500,21 +540,6 @@ export default function AdminFieldConfig() {
                   <option value="form_sales_handoff">Sales Handoff Form</option>
                 </select>
               </div>
-
-              {/* Dropdown options */}
-              {newField.fieldType === 'dropdown' && (
-                <div>
-                  <label className="block text-xs font-bold text-zinc-500 uppercase tracking-wide mb-1.5">
-                    Options <span className="text-zinc-400 font-normal">(comma separated)</span>
-                  </label>
-                  <textarea
-                    value={newField.dropdownOptions}
-                    onChange={e => setNewField({ ...newField, dropdownOptions: e.target.value })}
-                    placeholder="Option A, Option B, Option C"
-                    className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm focus:ring-2 focus:ring-primary outline-none h-20 resize-none"
-                  />
-                </div>
-              )}
 
               {/* Visibility options */}
               <div className="flex items-center gap-6">
