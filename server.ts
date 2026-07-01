@@ -3805,20 +3805,96 @@ async function startServer() {
     };
   };
 
+
+  const defaultKnowledgeBaseConfig = {
+    categories: ['Product', 'Customer Success', 'Integrations', 'Administration'],
+    subcategories: ['Onboarding', 'Configuration', 'Troubleshooting', 'SOPs', 'Escalations', 'Playbooks'],
+    sections: ['Getting Started', 'User Setup', 'First Success Milestone'],
+    tags: ['Onboarding', 'Renewal', 'Churn Prevention', 'Integration', 'Reporting'],
+  };
+
+  const normalizeConfigList = (items: any[]) => {
+    const seen = new Set<string>();
+    return (items || []).map((item) => String(item || '').trim()).filter((item) => {
+      const key = item.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const sanitizeKnowledgeBaseConfig = (input: any = {}) => ({
+    categories: normalizeConfigList(input.categories || []),
+    subcategories: normalizeConfigList(input.subcategories || []),
+    sections: normalizeConfigList(input.sections || []),
+    tags: normalizeConfigList(input.tags || []),
+  });
+
+  const loadKnowledgeBaseConfig = async () => {
+    const [row] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'knowledge_base_config')).limit(1);
+    const saved = row?.dropdownOptions ? safeParseJson(row.dropdownOptions, {}) : {};
+    return sanitizeKnowledgeBaseConfig({
+      categories: [...defaultKnowledgeBaseConfig.categories, ...(saved.categories || [])],
+      subcategories: [...defaultKnowledgeBaseConfig.subcategories, ...(saved.subcategories || [])],
+      sections: [...defaultKnowledgeBaseConfig.sections, ...(saved.sections || [])],
+      tags: [...defaultKnowledgeBaseConfig.tags, ...(saved.tags || [])],
+    });
+  };
+
+  app.get('/api/knowledge-base/config', authenticate, async (_req, res) => {
+    try {
+      res.json(await loadKnowledgeBaseConfig());
+    } catch (err) {
+      console.error('Error loading knowledge base config:', err);
+      res.status(500).json({ error: 'Failed to load Knowledge Base configuration' });
+    }
+  });
+
+  app.put('/api/knowledge-base/config', authenticate, isAdmin, async (req, res) => {
+    try {
+      const payload = sanitizeKnowledgeBaseConfig(req.body || {});
+      const [existing] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'knowledge_base_config')).limit(1);
+      if (existing) {
+        await db.update(fieldConfig).set({ dropdownOptions: JSON.stringify(payload), updatedAt: new Date() }).where(eq(fieldConfig.id, existing.id));
+      } else {
+        await db.insert(fieldConfig).values({
+          id: crypto.randomUUID(),
+          fieldKey: 'knowledge_base_config',
+          fieldLabel: 'Knowledge Base Configuration',
+          fieldType: 'json',
+          showInTable: false,
+          showInDetail: false,
+          isRequired: false,
+          isCustom: true,
+          dropdownOptions: JSON.stringify(payload),
+          section: 'knowledge_base_config',
+          sortOrder: 0,
+          isActive: true,
+          createdBy: (req as any).user.id,
+          updatedAt: new Date(),
+        });
+      }
+      res.json(payload);
+    } catch (err) {
+      console.error('Error saving knowledge base config:', err);
+      res.status(500).json({ error: 'Failed to save Knowledge Base configuration' });
+    }
+  });
+
   const validateKnowledgeBaseMasterData = async (payload: any) => {
     const normalized = (value: any) => normalizeStatus(value);
-    const existsInType = async (typeKey: string, value: any) => {
+    const config = await loadKnowledgeBaseConfig();
+    const exists = (items: string[], value: any) => {
       const raw = String(value || '').trim();
       if (!raw) return true;
-      const values = await loadMasterDataValues({ typeKey, activeOnly: true });
-      return values.some((item: any) => normalized(item.name) === normalized(raw));
+      return items.some((item) => normalized(item) === normalized(raw));
     };
     const invalid: string[] = [];
-    if (!(await existsInType('kb.category', payload.category))) invalid.push('category');
-    if (payload.subcategory && !(await existsInType('kb.subcategory', payload.subcategory))) invalid.push('subcategory');
-    if (payload.sectionName && !(await existsInType('kb.section', payload.sectionName))) invalid.push('section');
+    if (!exists(config.categories, payload.category)) invalid.push('category');
+    if (payload.subcategory && !exists(config.subcategories, payload.subcategory)) invalid.push('subcategory');
+    if (payload.sectionName && !exists(config.sections, payload.sectionName)) invalid.push('section');
     for (const tag of payload.tags || []) {
-      if (!(await existsInType('kb.tag', tag))) invalid.push(`tag: ${tag}`);
+      if (!exists(config.tags, tag)) invalid.push(`tag: ${tag}`);
     }
     return invalid;
   };
@@ -3865,13 +3941,16 @@ async function startServer() {
           return true;
         });
       };
-      const categories = uniqueNames(articles.map((article) => article.category).filter(Boolean));
-      const tags = uniqueNames(articles.flatMap((article) => article.tags || []));
+      const config = await loadKnowledgeBaseConfig();
+      const categories = uniqueNames([...(config.categories || []), ...articles.map((article) => article.category).filter(Boolean)]);
+      const tags = uniqueNames([...(config.tags || []), ...articles.flatMap((article) => article.tags || [])]);
+      const subcategories = uniqueNames([...(config.subcategories || []), ...articles.map((article) => article.subcategory).filter(Boolean)]);
+      const sectionNames = uniqueNames([...(config.sections || []), ...articles.map((article) => article.sectionName).filter(Boolean)]);
       const sections = categories.map((category) => ({
         category,
         subcategories: uniqueNames(articles.filter((article) => normalizeStatus(article.category) === normalizeStatus(category)).map((article) => article.subcategory).filter(Boolean)),
       }));
-      res.json({ categories, tags, sections });
+      res.json({ categories, tags, subcategories, sectionNames, sections });
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch knowledge base metadata' });
     }
