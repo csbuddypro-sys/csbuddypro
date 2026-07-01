@@ -1739,7 +1739,16 @@ async function startServer() {
       const { parentId, name, description, sortOrder, active } = req.body || {};
       const patch: any = { updatedAt: new Date() };
       if (parentId !== undefined) patch.parentId = parentId || null;
-      if (name !== undefined) patch.name = String(name).trim();
+      if (name !== undefined) {
+        const normalizedName = String(name).trim();
+        if (!normalizedName) return res.status(400).json({ error: 'Dropdown value name cannot be blank.' });
+        const [current] = await db.select().from(dropdownValues).where(eq(dropdownValues.id, req.params.id)).limit(1);
+        if (!current) return res.status(404).json({ error: 'Master data value not found' });
+        const siblings = await db.select().from(dropdownValues).where(eq(dropdownValues.dropdownTypeId, current.dropdownTypeId));
+        const duplicate = siblings.find((value: any) => value.id !== req.params.id && normalizeStatus(value.name) === normalizeStatus(normalizedName) && String(value.parentId || '') === String(parentId !== undefined ? parentId || '' : current.parentId || ''));
+        if (duplicate) return res.status(409).json({ error: `"${normalizedName}" already exists for this dropdown type.`, existing: duplicate });
+        patch.name = normalizedName;
+      }
       if (description !== undefined) patch.description = String(description || '').trim();
       if (sortOrder !== undefined) patch.sortOrder = Number(sortOrder);
       if (active !== undefined) patch.active = Boolean(active);
@@ -3796,6 +3805,25 @@ async function startServer() {
     };
   };
 
+  const validateKnowledgeBaseMasterData = async (payload: any) => {
+    const normalized = (value: any) => normalizeStatus(value);
+    const existsInType = async (typeKey: string, value: any) => {
+      const raw = String(value || '').trim();
+      if (!raw) return true;
+      const values = await loadMasterDataValues({ typeKey, activeOnly: true });
+      return values.some((item: any) => normalized(item.name) === normalized(raw));
+    };
+    const invalid: string[] = [];
+    if (!(await existsInType('kb.category', payload.category))) invalid.push('category');
+    if (payload.subcategory && !(await existsInType('kb.subcategory', payload.subcategory))) invalid.push('subcategory');
+    if (payload.sectionName && !(await existsInType('kb.section', payload.sectionName))) invalid.push('section');
+    for (const tag of payload.tags || []) {
+      if (!(await existsInType('kb.tag', tag))) invalid.push(`tag: ${tag}`);
+    }
+    return invalid;
+  };
+
+
   app.get("/api/knowledge-base", authenticate, async (req, res) => {
     try {
       const query = String(req.query.q || '').trim().toLowerCase();
@@ -3870,6 +3898,11 @@ async function startServer() {
     try {
       const payload = buildKnowledgeBasePayload(req.body || {}, null, (req as any).user);
       if (!payload.title || !payload.content) return res.status(400).json({ error: "title and content are required" });
+      const invalidMasterData = await validateKnowledgeBaseMasterData(payload);
+      if (invalidMasterData.length > 0) return res.status(400).json({
+        error: 'Invalid category or tag configuration. Please check Data Configuration.',
+        invalid: invalidMasterData,
+      });
       const [row] = await db.insert(fieldConfig).values({
         id: crypto.randomUUID(),
         fieldKey: `kb_${Date.now()}_${randomBytes(4).toString('hex')}`,
@@ -3898,6 +3931,11 @@ async function startServer() {
       const [existing] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.id, req.params.id), eq(fieldConfig.section, 'knowledge_base'))).limit(1);
       if (!existing) return res.status(404).json({ error: 'Article not found' });
       const payload = buildKnowledgeBasePayload(req.body || {}, existing, (req as any).user);
+      const invalidMasterData = await validateKnowledgeBaseMasterData(payload);
+      if (invalidMasterData.length > 0) return res.status(400).json({
+        error: 'Invalid category or tag configuration. Please check Data Configuration.',
+        invalid: invalidMasterData,
+      });
       await db.update(fieldConfig).set({
         fieldLabel: payload.title,
         fieldType: 'text',

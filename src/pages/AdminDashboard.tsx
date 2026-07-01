@@ -58,7 +58,7 @@ export default function AdminDashboard() {
       title: 'Customer Success Configuration',
       description: 'Configure lifecycle, health score, and workflow behavior.',
       items: [
-        { label: 'Lifecycle Configuration', path: '/settings/master-data', icon: Activity },
+        { label: 'Lifecycle Configuration', path: '/admin/data-configuration', icon: Activity },
         { label: 'Health Score Configuration', path: '/admin/health-config', icon: Heart },
         { label: 'Workflow Configuration', path: '/settings/playbooks', icon: Workflow },
         { label: 'Gamification Settings', path: '/admin/gamification', icon: Trophy },
@@ -68,15 +68,14 @@ export default function AdminDashboard() {
       title: 'Data Configuration',
       description: 'Manage dropdowns, fields, forms, and structured master data.',
       items: [
-        { label: 'Dropdown Management', path: '/settings/master-data', icon: Database },
-        { label: 'Field & Form Configuration', path: '/admin/field-config', icon: FileText },
+        { label: 'Data Configuration', path: '/admin/data-configuration', icon: Database },
       ],
     },
     {
       title: 'Knowledge Base Configuration',
       description: 'Organize categories, subcategories, sections, tags, and visibility.',
       items: [
-        { label: 'Categories & Tags', path: '/settings/master-data', icon: BookOpen },
+        { label: 'Categories & Tags', path: '/admin/data-configuration', icon: BookOpen },
         { label: 'Knowledge Base Articles', path: '/knowledge-base', icon: FileText },
       ],
     },
@@ -121,7 +120,7 @@ export default function AdminDashboard() {
             <h2 className="text-2xl font-bold text-zinc-900">Single source of configuration</h2>
             <p className="mt-1 text-sm text-zinc-500">Configure users, lifecycle rules, master data, Knowledge Base structure, integrations, portal settings, and AI from one hub.</p>
           </div>
-          <Link to="/settings/master-data" className="inline-flex h-10 items-center justify-center rounded-xl bg-zinc-900 px-4 text-sm font-bold text-white hover:bg-zinc-800">Open Dropdown Management</Link>
+          <Link to="/admin/data-configuration" className="inline-flex h-10 items-center justify-center rounded-xl bg-zinc-900 px-4 text-sm font-bold text-white hover:bg-zinc-800">Open Data Configuration</Link>
         </div>
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {adminSections.map((section) => (
@@ -146,7 +145,7 @@ export default function AdminDashboard() {
         {[
           ['roles-permissions', 'Roles & Permissions', 'Admin and CSM roles remain active today; granular permissions are represented in the admin roadmap and API key scopes.'],
           ['audit-logs', 'Audit Logs', 'Account/contact changes, API requests, and portal events are grouped here as the audit surface expands.'],
-          ['knowledge-configuration', 'Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Dropdown Management.'],
+          ['knowledge-configuration', 'Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Data Configuration.'],
         ].map(([id, title, body]) => (
           <div id={id} key={title} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             <p className="font-bold text-zinc-900">{title}</p>

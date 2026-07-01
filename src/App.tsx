@@ -15,7 +15,7 @@ import Goals from './pages/Goals';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminUsers from './pages/AdminUsers';
 import AdminHealthConfig from './pages/AdminHealthConfig';
-import AdminFieldConfig from './pages/AdminFieldConfig';
+
 import DashboardLayout from './components/layout/DashboardLayout';
 import ChangePassword from './pages/ChangePassword';
 import Tasks from './pages/Tasks';
@@ -37,7 +37,7 @@ import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
 import ApiManagement from './pages/ApiManagement';
-import MasterDataManagement from './pages/MasterDataManagement';
+import DataConfigurationHub from './pages/DataConfigurationHub';
 import ArchivedAccounts from './pages/ArchivedAccounts';
 import BrandingSettings from './pages/BrandingSettings';
 import GamificationSettings from './pages/GamificationSettings';
@@ -125,14 +125,15 @@ export default function App() {
                 <Route path="/admin/dashboard" element={<AdminDashboard />} />
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/health-config" element={<AdminHealthConfig />} />
-                <Route path="/admin/field-config" element={<AdminFieldConfig />} />
+                <Route path="/admin/field-config" element={<DataConfigurationHub />} />
+                <Route path="/admin/data-configuration" element={<DataConfigurationHub />} />
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
                 <Route path="/admin/api-management" element={<ApiManagement />} />
                 <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
                 <Route path="/admin/branding" element={<BrandingSettings />} />
                 <Route path="/admin/gamification" element={<GamificationSettings />} />
-                <Route path="/settings/master-data" element={<MasterDataManagement />} />
+                <Route path="/settings/master-data" element={<DataConfigurationHub />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
