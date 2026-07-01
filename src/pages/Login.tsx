@@ -38,7 +38,7 @@ export default function Login() {
         className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-zinc-200 p-8"
       >
         <div className="flex flex-col items-center mb-8">
-          <BrandLogo className="h-16 w-auto object-contain mx-auto mb-6" />
+          <BrandLogo className="h-16 w-auto object-contain mx-auto" showPowered />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
