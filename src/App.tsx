@@ -40,6 +40,7 @@ import ApiManagement from './pages/ApiManagement';
 import MasterDataManagement from './pages/MasterDataManagement';
 import ArchivedAccounts from './pages/ArchivedAccounts';
 import BrandingSettings from './pages/BrandingSettings';
+import GamificationSettings from './pages/GamificationSettings';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -130,6 +131,7 @@ export default function App() {
                 <Route path="/admin/api-management" element={<ApiManagement />} />
                 <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
                 <Route path="/admin/branding" element={<BrandingSettings />} />
+                <Route path="/admin/gamification" element={<GamificationSettings />} />
                 <Route path="/settings/master-data" element={<MasterDataManagement />} />
               </Route>
 

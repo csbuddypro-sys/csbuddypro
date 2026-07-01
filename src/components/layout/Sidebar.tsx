@@ -25,7 +25,8 @@ import {
   Bot,
   DatabaseZap,
   KeyRound,
-  Database
+  Database,
+  Trophy
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import BrandLogo from '../BrandLogo';
@@ -78,6 +79,7 @@ const adminItems = [
   { icon: Bot, label: 'AI Configuration', path: '/admin/ai-config' },
   { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
   { icon: Activity, label: 'Webhook Management', path: '/admin/webhooks' },
+  { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];
 
 export default function Sidebar() {

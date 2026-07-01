@@ -8,7 +8,7 @@ import {
   Users, DollarSign, TrendingUp, Activity, Heart,
   AlertTriangle, ArrowUpRight, Settings, Layout,
   Calendar, TrendingDown, Clock, Zap, ShieldCheck,
-  KeyRound, Database, FileText, Bot, UsersRound, Workflow, BookOpen, Lock,
+  KeyRound, Database, FileText, Bot, UsersRound, Workflow, BookOpen, Lock, Trophy,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import MetricCard from '../components/dashboard/MetricCard';
@@ -51,6 +51,7 @@ export default function AdminDashboard() {
         { label: 'User Management', path: '/admin/users', icon: Users },
         { label: 'Roles & Permissions', path: '#roles-permissions', icon: Lock },
         { label: 'Audit Logs', path: '#audit-logs', icon: ShieldCheck },
+        { label: 'Leaderboard Analytics', path: '/leaderboard', icon: Trophy },
       ],
     },
     {
@@ -60,6 +61,7 @@ export default function AdminDashboard() {
         { label: 'Lifecycle Configuration', path: '/settings/master-data', icon: Activity },
         { label: 'Health Score Configuration', path: '/admin/health-config', icon: Heart },
         { label: 'Workflow Configuration', path: '/settings/playbooks', icon: Workflow },
+        { label: 'Gamification Settings', path: '/admin/gamification', icon: Trophy },
       ],
     },
     {

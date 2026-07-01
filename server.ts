@@ -5324,6 +5324,146 @@ async function startServer() {
     }
   });
 
+  const DEFAULT_GAMIFICATION_CONFIG = {
+    enabled: true,
+    qbrCompletedBeforeDue: 10,
+    qbrCompletedOnDue: 8,
+    qbrCompletedWithinThreeDays: 5,
+    qbrCompletedAfterThreeDays: 2,
+    qbrMonthlyCoverageBonus: 20,
+    healthImproved: 15,
+    healthDropped: -10,
+    ticketResolvedWithinSla: 3,
+    ticketEscalated: -2,
+    renewalSaved: 25,
+    customerChurned: -20,
+  };
+
+  const readGamificationConfig = async () => {
+    const [row] = await db.select().from(fieldConfig).where(and(
+      eq(fieldConfig.fieldKey, 'gamification_config'),
+      eq(fieldConfig.section, 'gamification')
+    )).limit(1);
+    if (!row?.dropdownOptions) return DEFAULT_GAMIFICATION_CONFIG;
+    try { return { ...DEFAULT_GAMIFICATION_CONFIG, ...JSON.parse(row.dropdownOptions) }; }
+    catch { return DEFAULT_GAMIFICATION_CONFIG; }
+  };
+
+  const periodStartDate = (period: any) => {
+    const now = new Date();
+    const key = String(period || 'monthly').toLowerCase();
+    if (key === 'weekly') {
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      start.setUTCDate(start.getUTCDate() - 6);
+      return start;
+    }
+    if (key === 'quarterly') return new Date(Date.UTC(now.getUTCFullYear(), Math.floor(now.getUTCMonth() / 3) * 3, 1));
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  };
+
+  const normalizeDateOnly = (date: any) => new Date(Date.UTC(new Date(date).getUTCFullYear(), new Date(date).getUTCMonth(), new Date(date).getUTCDate()));
+
+  const calculateQbrPoints = (scheduledDate: any, completedDate: any, config: any) => {
+    const scheduled = normalizeDateOnly(scheduledDate);
+    const completed = normalizeDateOnly(completedDate || new Date());
+    const delayDays = Math.floor((completed.getTime() - scheduled.getTime()) / (24 * 60 * 60 * 1000));
+    if (delayDays < 0) return Number(config.qbrCompletedBeforeDue ?? 10);
+    if (delayDays === 0) return Number(config.qbrCompletedOnDue ?? 8);
+    if (delayDays <= 3) return Number(config.qbrCompletedWithinThreeDays ?? 5);
+    return Number(config.qbrCompletedAfterThreeDays ?? 2);
+  };
+
+  const createGamificationEvent = async ({ fieldKey, userId, actionType, category, points, accountId, sourceId, summary, metadata = {} }: any) => {
+    if (!userId || !actionType || !fieldKey) return null;
+    const config = await readGamificationConfig();
+    if (!config.enabled) return null;
+    const existing = await db.select({ id: fieldConfig.id }).from(fieldConfig).where(and(
+      eq(fieldConfig.fieldKey, fieldKey),
+      eq(fieldConfig.section, 'gamification_events')
+    )).limit(1);
+    if (existing.length > 0) return null;
+    const payload = { userId, actionType, category, points: Number(points || 0), accountId: accountId || null, sourceId: sourceId || null, summary, metadata, createdAt: new Date().toISOString() };
+    const [row] = await db.insert(fieldConfig).values({
+      id: crypto.randomUUID(),
+      fieldKey,
+      fieldLabel: summary || actionType,
+      fieldType: 'text',
+      showInTable: false,
+      showInDetail: false,
+      isRequired: false,
+      isCustom: false,
+      dropdownOptions: JSON.stringify(payload),
+      section: 'gamification_events',
+      sortOrder: Date.now(),
+      isActive: true,
+      createdBy: userId,
+      updatedAt: new Date(),
+    }).returning();
+    if (points !== 0) {
+      await db.insert(notifications).values({
+        id: crypto.randomUUID(),
+        userId,
+        title: points > 0 ? 'Points earned' : 'Points updated',
+        message: `${summary || actionType}: ${points > 0 ? '+' : ''}${points} pts`,
+        severity: points > 0 ? 'info' : 'warning',
+        isRead: false,
+        accountId: accountId || null,
+        source: 'gamification',
+        createdAt: new Date(),
+      }).catch(() => undefined);
+    }
+    return row;
+  };
+
+  const maybeAwardMonthlyQbrCoverageBonus = async (userId: string, completedDate: Date, config: any) => {
+    const monthStart = new Date(Date.UTC(completedDate.getUTCFullYear(), completedDate.getUTCMonth(), 1));
+    const monthEnd = new Date(Date.UTC(completedDate.getUTCFullYear(), completedDate.getUTCMonth() + 1, 1));
+    const monthKey = `${completedDate.getUTCFullYear()}_${String(completedDate.getUTCMonth() + 1).padStart(2, '0')}`;
+    const assigned = await db.select({ accountId: accountAssignments.accountId }).from(accountAssignments).where(and(eq(accountAssignments.csmId, userId), eq(accountAssignments.isActive, true)));
+    const assignedIds = assigned.map((x) => x.accountId);
+    if (assignedIds.length === 0) return;
+    const monthlyQbrs = await db.select().from(qbr).where(and(gte(qbr.scheduledDate, monthStart), inArray(qbr.accountId, assignedIds)));
+    const completedAccountIds = new Set(monthlyQbrs.filter((row: any) => String(row.status || '').toLowerCase() === 'completed' && row.completedDate && new Date(row.completedDate) < monthEnd).map((row: any) => row.accountId));
+    if (completedAccountIds.size !== assignedIds.length) return;
+    await createGamificationEvent({
+      fieldKey: `gamification_qbr_monthly_coverage_${userId}_${monthKey}`,
+      userId,
+      actionType: 'qbr_monthly_coverage_bonus',
+      category: 'qbr',
+      points: Number(config.qbrMonthlyCoverageBonus ?? 20),
+      summary: '100% monthly QBR coverage achieved',
+      metadata: { monthKey, assignedAccounts: assignedIds.length },
+    });
+  };
+
+  const awardQbrCompletionPoints = async (qbrRow: any, userId: string) => {
+    if (!qbrRow || String(qbrRow.status || '').toLowerCase() !== 'completed') return;
+    const config = await readGamificationConfig();
+    if (!config.enabled) return;
+    const completedDate = qbrRow.completedDate ? new Date(qbrRow.completedDate) : new Date();
+    const points = calculateQbrPoints(qbrRow.scheduledDate, completedDate, config);
+    await createGamificationEvent({
+      fieldKey: `gamification_qbr_completed_${qbrRow.id}`,
+      userId: qbrRow.csmId || userId,
+      actionType: 'qbr_completed',
+      category: 'qbr',
+      points,
+      accountId: qbrRow.accountId,
+      sourceId: qbrRow.id,
+      summary: 'QBR completed',
+      metadata: { scheduledDate: qbrRow.scheduledDate, completedDate, status: qbrRow.status },
+    });
+    await maybeAwardMonthlyQbrCoverageBonus(qbrRow.csmId || userId, completedDate, config);
+  };
+
+  const loadGamificationEvents = async (period = 'monthly') => {
+    const rows = await db.select().from(fieldConfig).where(and(eq(fieldConfig.section, 'gamification_events'), eq(fieldConfig.isActive, true))).orderBy(desc(fieldConfig.updatedAt));
+    const start = periodStartDate(period);
+    return rows.map((row: any) => {
+      try { return { id: row.id, ...JSON.parse(row.dropdownOptions || '{}') }; } catch { return null; }
+    }).filter((event: any) => event?.userId && new Date(event.createdAt || 0) >= start);
+  };
+
   app.get("/api/qbr", authenticate, async (req, res) => {
     try {
       const userId   = (req as any).user.id;
@@ -5371,7 +5511,10 @@ async function startServer() {
         completedDate: completedDate ? new Date(completedDate) : null,
         status, outcome, risks, nextSteps, healthBefore, healthAfter,
       }).returning();
-      if (status === 'Completed') await recomputeAndPersistHealth(accountId, 'qbr_update', (req as any).user?.id);
+      if (status === 'Completed') {
+        await recomputeAndPersistHealth(accountId, 'qbr_update', (req as any).user?.id);
+        await awardQbrCompletionPoints(row, (req as any).user?.id);
+      }
       res.json(row);
     } catch (err) {
       res.status(500).json({ error: "Failed to create QBR" });
@@ -5384,13 +5527,16 @@ async function startServer() {
       const [existingQbr] = await db.select().from(qbr).where(eq(qbr.id, req.params.id));
       if (!existingQbr) return res.status(404).json({ error: "QBR not found" });
 
-      await db.update(qbr).set({
+      const [updatedQbr] = await db.update(qbr).set({
         status, outcome, risks, nextSteps, healthBefore, healthAfter,
         completedDate: completedDate ? new Date(completedDate) : null,
         scheduledDate: scheduledDate ? new Date(scheduledDate) : undefined,
-      }).where(eq(qbr.id, req.params.id));
+      }).where(eq(qbr.id, req.params.id)).returning();
 
-      if (status === 'Completed') await recomputeAndPersistHealth(existingQbr.accountId, 'qbr_update', (req as any).user?.id);
+      if (status === 'Completed') {
+        await recomputeAndPersistHealth(existingQbr.accountId, 'qbr_update', (req as any).user?.id);
+        await awardQbrCompletionPoints(updatedQbr || existingQbr, (req as any).user?.id);
+      }
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to update QBR" });
@@ -5611,34 +5757,119 @@ async function startServer() {
     }
   });
 
-  app.get("/api/leaderboard", authenticate, async (req, res) => {
+  app.get('/api/admin/gamification-config', authenticate, isAdmin, async (_req, res) => {
     try {
-      const allUsers       = await db.select().from(users).where(eq(users.role, 'csm'));
-      const allAssignments = await db.select().from(accountAssignments).where(eq(accountAssignments.isActive, true));
-      const allAccounts    = await db.select().from(accounts);
-      const allQbrs        = await db.select().from(qbr);
+      res.json(await readGamificationConfig());
+    } catch {
+      res.status(500).json({ error: 'Failed to load gamification config' });
+    }
+  });
 
-      const leaderboard = allUsers.map(user => {
-        const userAssignments = allAssignments.filter(a => a.csmId === user.id);
-        const userAccountIds  = userAssignments.map(a => a.accountId);
-        const userAccounts    = allAccounts.filter(acc => userAccountIds.includes(acc.id));
-        const userQbrs        = allQbrs.filter(q => q.csmId === user.id && q.status === 'Completed');
-        const avgHealth       = userAccounts.length > 0
-          ? Math.round(userAccounts.reduce((s, a) => s + (a.health || 0), 0) / userAccounts.length)
-          : 0;
-        const totalArr        = userAccounts.reduce((s, a) => s + Number(a.arr || 0), 0);
-        const score           = (avgHealth * 0.4) + (userQbrs.length * 5) + (userAccounts.length * 2);
+  app.patch('/api/admin/gamification-config', authenticate, isAdmin, async (req, res) => {
+    try {
+      const nextConfig = { ...DEFAULT_GAMIFICATION_CONFIG, ...(req.body || {}) };
+      const [existing] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.fieldKey, 'gamification_config'), eq(fieldConfig.section, 'gamification'))).limit(1);
+      if (existing) {
+        await db.update(fieldConfig).set({ dropdownOptions: JSON.stringify(nextConfig), updatedAt: new Date() }).where(eq(fieldConfig.id, existing.id));
+      } else {
+        await db.insert(fieldConfig).values({
+          id: crypto.randomUUID(),
+          fieldKey: 'gamification_config',
+          fieldLabel: 'Gamification Settings',
+          fieldType: 'text',
+          showInTable: false,
+          showInDetail: false,
+          isRequired: false,
+          isCustom: false,
+          dropdownOptions: JSON.stringify(nextConfig),
+          section: 'gamification',
+          sortOrder: 0,
+          isActive: true,
+          createdBy: (req as any).user.id,
+          updatedAt: new Date(),
+        });
+      }
+      res.json(nextConfig);
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to save gamification config' });
+    }
+  });
+
+  app.get('/api/leaderboard', authenticate, async (req, res) => {
+    try {
+      const period = String(req.query.period || 'monthly');
+      const allUsers = await db.select().from(users).where(eq(users.role, 'csm'));
+      const allAssignments = await db.select().from(accountAssignments).where(eq(accountAssignments.isActive, true));
+      const allAccounts = (await db.select().from(accounts)).filter((account) => !isArchivedAccount(account));
+      const allQbrs = await db.select().from(qbr);
+      const events = await loadGamificationEvents(period);
+      const currencySettings = await readCurrencySettings();
+
+      const leaderboard = allUsers.map((user) => {
+        const userAssignments = allAssignments.filter((a) => a.csmId === user.id);
+        const userAccountIds = userAssignments.map((a) => a.accountId);
+        const userAccounts = allAccounts.filter((acc) => userAccountIds.includes(acc.id) && isDashboardPortfolioAccount(acc));
+        const userQbrs = allQbrs.filter((item) => item.csmId === user.id && String(item.status || '').toLowerCase() === 'completed');
+        const userEvents = events.filter((event: any) => event.userId === user.id);
+        const pointsByCategory = (category: string) => userEvents.filter((event: any) => event.category === category).reduce((sum: number, event: any) => sum + Number(event.points || 0), 0);
+        const qbrPoints = pointsByCategory('qbr');
+        const healthPoints = pointsByCategory('health');
+        const ticketPoints = pointsByCategory('ticket');
+        const churnPoints = pointsByCategory('churn');
+        const totalPoints = userEvents.reduce((sum: number, event: any) => sum + Number(event.points || 0), 0);
+        const avgHealth = userAccounts.length > 0 ? Math.round(userAccounts.reduce((sum, acc) => sum + (acc.health || 0), 0) / userAccounts.length) : 0;
+        const totalArr = userAccounts.reduce((sum, acc) => sum + Number(acc.arr || 0), 0);
+        const churnCount = allAccounts.filter((acc) => userAccountIds.includes(acc.id) && isChurnedAccount(acc)).length;
         return {
-          id: user.id, name: user.name, email: user.email,
-          accounts: userAccounts.length, avgHealth, qbrsCompleted: userQbrs.length,
-          arr: `$${(totalArr / 1000000).toFixed(1)}M`, score: Math.round(score),
-          streak: user.streak || 0, points: user.points || 0,
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          accountCount: userAccounts.length,
+          accounts: userAccounts.length,
+          totalArr: formatCurrencyCompact(totalArr, currencySettings.currencyCode),
+          arr: formatCurrencyCompact(totalArr, currencySettings.currencyCode),
+          avgHealth,
+          qbrCompleted: userQbrs.length,
+          qbrsCompleted: userQbrs.length,
+          churnCount,
+          totalPoints,
+          points: totalPoints,
+          score: totalPoints,
+          qbrPoints,
+          healthPoints,
+          ticketPoints,
+          churnPoints,
+          recentEvents: userEvents.slice(0, 5),
         };
-      }).sort((a, b) => b.score - a.score);
+      }).sort((a, b) => b.totalPoints - a.totalPoints).map((row, index) => ({ ...row, rank: index + 1 }));
 
       res.json(leaderboard);
     } catch (err) {
-      res.status(500).json({ error: "Failed to fetch leaderboard" });
+      console.error('Failed to fetch leaderboard:', err);
+      res.status(500).json({ error: 'Failed to fetch leaderboard' });
+    }
+  });
+
+  app.get('/api/gamification/me', authenticate, async (req, res) => {
+    try {
+      const period = String(req.query.period || 'monthly');
+      const leaderboardRes: any[] = [];
+      const events = await loadGamificationEvents(period);
+      const userId = (req as any).user.id;
+      const userEvents = events.filter((event: any) => event.userId === userId);
+      const totalPoints = userEvents.reduce((sum: number, event: any) => sum + Number(event.points || 0), 0);
+      res.json({
+        userId,
+        totalPoints,
+        qbrPoints: userEvents.filter((e: any) => e.category === 'qbr').reduce((s: number, e: any) => s + Number(e.points || 0), 0),
+        healthPoints: userEvents.filter((e: any) => e.category === 'health').reduce((s: number, e: any) => s + Number(e.points || 0), 0),
+        ticketPoints: userEvents.filter((e: any) => e.category === 'ticket').reduce((s: number, e: any) => s + Number(e.points || 0), 0),
+        recentEvents: userEvents.slice(0, 10),
+        leaderboard: leaderboardRes,
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to fetch gamification profile' });
     }
   });
 

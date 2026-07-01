@@ -11,7 +11,8 @@ import {
   ListTodo,
   Activity,
   X,
-  ClipboardList
+  ClipboardList,
+  Trophy
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
@@ -73,18 +74,22 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
   const [dashboardCounts, setDashboardCounts] = useState<any>(null);
+  const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const navigate = useNavigate();
 
   const loadStats = async () => {
     try {
-      const [statsRes, dashboardRes] = await Promise.all([
+      const [statsRes, dashboardRes, leaderboardRes] = await Promise.all([
         fetch('/api/stats'),
         fetch('/api/dashboard'),
+        fetch('/api/leaderboard?period=monthly'),
       ]);
       const statsData = await statsRes.json();
       const dashboardData = await dashboardRes.json();
+      const leaderboardData = await leaderboardRes.json().catch(() => []);
       setStats(statsData);
       setDashboardCounts(dashboardData);
+      setLeaderboard(Array.isArray(leaderboardData) ? leaderboardData.slice(0, 3) : []);
     } catch (err) {
       console.error('Error fetching stats:', err);
     } finally {
@@ -210,6 +215,24 @@ export default function Dashboard() {
           icon={Bell} 
           color="blue"
         />
+      </div>
+
+      <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2"><Trophy className="w-5 h-5 text-amber-500" /> Top Performers</h2>
+          <button onClick={() => navigate('/leaderboard')} className="text-sm text-primary font-medium hover:underline">View Leaderboard</button>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          {leaderboard.length === 0 && <p className="text-sm text-zinc-500 md:col-span-3">No points earned yet. Complete QBRs to start the leaderboard.</p>}
+          {leaderboard.map((performer, index) => (
+            <div key={performer.id} className="rounded-xl border border-zinc-100 bg-zinc-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">#{index + 1}</p>
+              <p className="mt-1 font-bold text-zinc-900">{performer.name}</p>
+              <p className="text-2xl font-black text-primary">{performer.totalPoints ?? performer.points ?? 0} pts</p>
+              <p className="text-xs text-zinc-500">QBR {performer.qbrPoints ?? 0} · Health {performer.healthPoints ?? 0} · Tickets {performer.ticketPoints ?? 0}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
