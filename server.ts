@@ -9,7 +9,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   churnRecords, goals, interactions, accountHealthHistory, tasks, notifications,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
   portalUsers, supportTickets, portalQuickLinks, aiConfig, supportTicketComments, contactAuditLogs, accountAuditLogs,
-  offboardingRecords, settings, dropdownTypes, dropdownValues } from './src/db/schema';
+  offboardingRecords, settings, dropdownTypes, dropdownValues, knowledgeBaseArticles, knowledgeBaseAttachments } from './src/db/schema';
 import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -27,6 +27,10 @@ async function startServer() {
 
   app.use(express.json({ limit: '10mb' }));
   app.use(cookieParser());
+  const uploadRoot = path.join(process.cwd(), 'uploads');
+  const kbUploadDir = path.join(uploadRoot, 'kb');
+  fs.mkdirSync(kbUploadDir, { recursive: true });
+  app.use('/uploads', express.static(uploadRoot));
 
   app.get("/api/auth/check-empty", async (req, res) => {
     try {
@@ -762,7 +766,8 @@ async function startServer() {
       const [portalCfg] = await db.select().from(fieldConfig).where(eq(fieldConfig.fieldKey, 'portal_config')).limit(1);
       let portalConfig: any = {};
       try { portalConfig = portalCfg?.dropdownOptions ? JSON.parse(portalCfg.dropdownOptions) : {}; } catch { portalConfig = {}; }
-      const faqRows = await db.select().from(fieldConfig).where(and(eq(fieldConfig.section, 'knowledge_base'), eq(fieldConfig.isActive, true))).orderBy(fieldConfig.sortOrder);
+      await migrateLegacyKnowledgeBaseArticles();
+      const faqRows = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.status, 'published')).orderBy(desc(knowledgeBaseArticles.updatedAt));
       const feedbackRows = await db.select({ createdAt: customerFeedback.createdAt, customData: customerFeedback.customData })
         .from(customerFeedback)
         .where(eq(customerFeedback.accountId, portalUser.accountId))
@@ -782,22 +787,9 @@ async function startServer() {
         const meta = String(f.customData || '').toLowerCase();
         return meta.includes('portal_ticket') || meta.includes('portal_quarterly');
       });
-      const articles = faqRows.map((r: any) => {
-        let meta: any = {};
-        try { meta = JSON.parse(String(r.dropdownOptions || '')); } catch { meta = {}; }
-        return {
-          id: r.id,
-          question: meta.title || r.fieldLabel,
-          title: meta.title || r.fieldLabel,
-          answer: meta.content || String(r.dropdownOptions || ''),
-          content: meta.content || String(r.dropdownOptions || ''),
-          category: meta.category || 'General',
-          subcategory: meta.subcategory || '',
-          tags: Array.isArray(meta.tags) ? meta.tags : [],
-          visibility: meta.visibility || (String(r.fieldType || '').toLowerCase() === 'true' ? 'both' : 'internal'),
-          showInPortalHelp: ['public', 'customer', 'both'].includes(String(meta.visibility || '').toLowerCase()) || String(r.fieldType || '').toLowerCase() === 'true',
-        };
-      }).filter((x: any) => x.showInPortalHelp);
+      const articles = faqRows.map((r: any) => parseKnowledgeBaseArticle(r))
+        .filter((article: any) => ['customer', 'both'].includes(String(article.visibility || '').toLowerCase()))
+        .map((article: any) => ({ ...article, showInPortalHelp: true }));
       const lastFeedback = feedbackRows[0] || null;
       res.json({
         user: { id: portalUser.id, name: portalUser.name, email: portalUser.email },
@@ -3724,87 +3716,108 @@ async function startServer() {
     }
   });
 
-  const parseKnowledgeBaseRow = (row: any) => {
-    const legacyAnswer = String(row.dropdownOptions || '');
-    let meta: any = {};
-    try { meta = JSON.parse(legacyAnswer); } catch { meta = {}; }
-    const title = meta.title || row.fieldLabel;
-    const content = meta.content || meta.answer || legacyAnswer;
-    const plainText = String(content || '').replace(/<[^>]*>/g, ' ');
+  const parseKnowledgeBaseArticle = (row: any, attachments: any[] = []) => {
+    const tags = safeParseJson(row.tags, []);
     return {
       id: row.id,
-      title,
-      question: title,
-      summary: meta.summary || plainText.slice(0, 180),
-      content,
-      answer: content,
-      category: meta.category || 'General',
-      subcategory: meta.subcategory || '',
-      sectionName: meta.sectionName || meta.section || '',
-      tags: Array.isArray(meta.tags) ? meta.tags : [],
-      status: meta.status || 'published',
-      visibility: meta.visibility || (String(row.fieldType || '').toLowerCase() === 'true' ? 'public' : 'internal'),
-      roleVisibility: Array.isArray(meta.roleVisibility) ? meta.roleVisibility : ['admin', 'csm'],
-      authorName: meta.authorName || 'CSBuddyPro Team',
-      authorId: meta.authorId || row.createdBy || null,
-      version: Number(meta.version || 1),
-      versionHistory: Array.isArray(meta.versionHistory) ? meta.versionHistory : [],
-      showInPortalHelp: meta.visibility === 'public' || String(row.fieldType || '').toLowerCase() === 'true',
-      views: Number(meta.views || 0),
-      lastViewedAt: meta.lastViewedAt || null,
+      title: row.title,
+      question: row.title,
+      summary: String(row.content || '').replace(/<[^>]*>/g, ' ').slice(0, 220),
+      content: row.content,
+      answer: row.content,
+      category: row.category || 'General',
+      subcategory: '',
+      sectionName: '',
+      tags: Array.isArray(tags) ? tags : [],
+      status: row.status || 'draft',
+      visibility: row.visibility || 'internal',
+      roleVisibility: ['admin', 'csm'],
+      authorId: row.createdBy || null,
+      authorName: 'CSBuddyPro Team',
+      version: 1,
+      versionHistory: [],
+      views: 0,
+      attachments: attachments.map((item) => ({
+        id: item.id,
+        articleId: item.articleId,
+        fileUrl: item.fileUrl,
+        fileName: item.fileName,
+        fileSize: item.fileSize,
+        uploadedBy: item.uploadedBy,
+        uploadedAt: item.uploadedAt,
+      })),
+      createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      createdAt: meta.createdAt || row.updatedAt,
     };
   };
 
-  const buildKnowledgeBasePayload = (body: any, existing?: any, user?: any) => {
-    const current = existing ? parseKnowledgeBaseRow(existing) : null;
-    const title = String(body.title || body.question || current?.title || '').trim();
-    const content = String(body.content || body.answer || current?.content || '').trim();
-    const status = String(body.status || current?.status || 'draft').toLowerCase();
-    const visibility = String(body.visibility || (body.showInPortalHelp ? 'public' : current?.visibility || 'internal')).toLowerCase();
-    const rawTags = Array.isArray(body.tags)
+  const parseLegacyKnowledgeBaseRow = (row: any) => {
+    const meta = safeParseJson(row.dropdownOptions, null);
+    if (meta && typeof meta === 'object' && (meta.title || meta.content || meta.answer)) {
+      return {
+        title: String(meta.title || meta.question || row.fieldLabel || 'Untitled Article').trim(),
+        content: String(meta.content || meta.answer || '').trim(),
+        category: String(meta.category || 'General').trim(),
+        tags: Array.isArray(meta.tags) ? meta.tags.map(String) : [],
+        visibility: ['internal', 'customer', 'both', 'public'].includes(String(meta.visibility || '').toLowerCase()) ? (meta.visibility === 'public' ? 'both' : meta.visibility) : 'internal',
+        status: ['draft', 'published'].includes(String(meta.status || '').toLowerCase()) ? String(meta.status).toLowerCase() : (row.isActive ? 'published' : 'draft'),
+        createdBy: row.createdBy || null,
+        createdAt: row.updatedAt || new Date(),
+        updatedAt: row.updatedAt || new Date(),
+      };
+    }
+    return {
+      title: row.fieldLabel || 'Untitled Article',
+      content: String(row.dropdownOptions || ''),
+      category: 'General',
+      tags: [],
+      visibility: 'internal',
+      status: row.isActive ? 'published' : 'draft',
+      createdBy: row.createdBy || null,
+      createdAt: row.updatedAt || new Date(),
+      updatedAt: row.updatedAt || new Date(),
+    };
+  };
+
+  const migrateLegacyKnowledgeBaseArticles = async () => {
+    const existing = await db.select().from(knowledgeBaseArticles).limit(1);
+    if (existing.length > 0) return;
+    const legacyRows = await db.select().from(fieldConfig).where(eq(fieldConfig.section, 'knowledge_base')).orderBy(fieldConfig.sortOrder);
+    for (const row of legacyRows) {
+      const legacy = parseLegacyKnowledgeBaseRow(row);
+      if (!legacy.title || !legacy.content) continue;
+      await db.insert(knowledgeBaseArticles).values({
+        id: crypto.randomUUID(),
+        title: legacy.title,
+        content: legacy.content,
+        category: legacy.category,
+        tags: JSON.stringify(legacy.tags || []),
+        visibility: legacy.visibility,
+        status: legacy.status,
+        createdBy: legacy.createdBy,
+        createdAt: legacy.createdAt,
+        updatedAt: legacy.updatedAt,
+      });
+    }
+  };
+
+  const buildKnowledgeBasePayload = (body: any) => {
+    const title = String(body.title || body.question || '').trim();
+    const content = String(body.content || body.answer || '').trim();
+    const tags = Array.isArray(body.tags)
       ? body.tags.map((tag: any) => String(tag).trim()).filter(Boolean)
-      : String(body.tags || current?.tags?.join(',') || '').split(',').map((tag) => tag.trim()).filter(Boolean);
-    const tagSeen = new Set<string>();
-    const tags = rawTags.filter((tag) => {
-      const key = normalizeStatus(tag);
-      if (!key || tagSeen.has(key)) return false;
-      tagSeen.add(key);
-      return true;
-    });
-    const previousVersions = current?.versionHistory || [];
-    const nextVersion = current ? Number(current.version || 1) + 1 : 1;
+      : String(body.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    const status = String(body.status || 'draft').toLowerCase();
+    const visibility = String(body.visibility || 'internal').toLowerCase();
     return {
       title,
-      question: title,
-      summary: String(body.summary || current?.summary || '').trim(),
       content,
-      answer: content,
-      category: String(body.category || current?.category || 'General').trim(),
-      subcategory: String(body.subcategory || current?.subcategory || '').trim(),
-      sectionName: String(body.sectionName || body.section || current?.sectionName || '').trim(),
-      tags,
-      status: ['draft', 'review', 'published', 'archived'].includes(status) ? status : 'draft',
-      visibility: ['public', 'internal', 'role-based', 'customer', 'both'].includes(visibility) ? visibility : 'internal',
-      roleVisibility: Array.isArray(body.roleVisibility) ? body.roleVisibility : (current?.roleVisibility || ['admin', 'csm']),
-      authorName: current?.authorName || user?.name || 'CSBuddyPro Team',
-      authorId: current?.authorId || user?.id || null,
-      version: nextVersion,
-      versionHistory: current ? [...previousVersions, {
-        version: current.version,
-        title: current.title,
-        content: current.content,
-        status: current.status,
-        updatedAt: current.updatedAt,
-      }].slice(-20) : [],
-      views: current?.views || 0,
-      lastViewedAt: current?.lastViewedAt || null,
-      createdAt: current?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      category: String(body.category || 'General').trim(),
+      tags: Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean))),
+      status: status === 'published' ? 'published' : 'draft',
+      visibility: ['internal', 'customer', 'both'].includes(visibility) ? visibility : 'internal',
     };
   };
-
 
   const defaultKnowledgeBaseConfig = {
     categories: ['Product', 'Customer Success', 'Integrations', 'Administration'],
@@ -3881,7 +3894,7 @@ async function startServer() {
     }
   });
 
-  const validateKnowledgeBaseMasterData = async (payload: any) => {
+  const validateKnowledgeBaseConfig = async (payload: any) => {
     const normalized = (value: any) => normalizeStatus(value);
     const config = await loadKnowledgeBaseConfig();
     const exists = (items: string[], value: any) => {
@@ -3891,33 +3904,37 @@ async function startServer() {
     };
     const invalid: string[] = [];
     if (!exists(config.categories, payload.category)) invalid.push('category');
-    if (payload.subcategory && !exists(config.subcategories, payload.subcategory)) invalid.push('subcategory');
-    if (payload.sectionName && !exists(config.sections, payload.sectionName)) invalid.push('section');
     for (const tag of payload.tags || []) {
       if (!exists(config.tags, tag)) invalid.push(`tag: ${tag}`);
     }
     return invalid;
   };
 
+  const loadKnowledgeBaseAttachments = async (articleIds: string[]) => {
+    if (articleIds.length === 0) return new Map<string, any[]>();
+    const rows = await db.select().from(knowledgeBaseAttachments).where(inArray(knowledgeBaseAttachments.articleId, articleIds as any));
+    return rows.reduce((map, row) => {
+      const key = String(row.articleId || '');
+      map.set(key, [...(map.get(key) || []), row]);
+      return map;
+    }, new Map<string, any[]>());
+  };
 
   app.get("/api/knowledge-base", authenticate, async (req, res) => {
     try {
+      await migrateLegacyKnowledgeBaseArticles();
       const query = String(req.query.q || '').trim().toLowerCase();
       const category = String(req.query.category || '').trim();
       const tag = String(req.query.tag || '').trim().toLowerCase();
       const status = String(req.query.status || '').trim().toLowerCase();
-      const rows = await db.select().from(fieldConfig)
-        .where(eq(fieldConfig.section, 'knowledge_base'))
-        .orderBy(fieldConfig.sortOrder);
-      let articles = rows.map(parseKnowledgeBaseRow);
-      if (category && category !== 'all') articles = articles.filter((article) => article.category === category || article.subcategory === category);
+      const rows = await db.select().from(knowledgeBaseArticles).orderBy(desc(knowledgeBaseArticles.updatedAt));
+      const attachmentMap = await loadKnowledgeBaseAttachments(rows.map((row) => String(row.id)));
+      let articles = rows.map((row) => parseKnowledgeBaseArticle(row, attachmentMap.get(String(row.id)) || []));
+      if (category && category !== 'all') articles = articles.filter((article) => article.category === category);
       if (tag && tag !== 'all') articles = articles.filter((article) => article.tags.map((t: string) => t.toLowerCase()).includes(tag));
       if (status && status !== 'all') articles = articles.filter((article) => article.status === status);
       if (query) {
-        articles = articles.filter((article) => {
-          const haystack = `${article.title} ${article.summary} ${article.content} ${article.category} ${article.subcategory} ${article.sectionName} ${article.tags.join(' ')}`.toLowerCase();
-          return haystack.includes(query);
-        });
+        articles = articles.filter((article) => `${article.title} ${article.category} ${article.tags.join(' ')}`.toLowerCase().includes(query));
       }
       res.json(articles);
     } catch (err) {
@@ -3928,10 +3945,8 @@ async function startServer() {
 
   app.get('/api/knowledge-base/meta', authenticate, async (_req, res) => {
     try {
-      const rows = await db.select().from(fieldConfig)
-        .where(eq(fieldConfig.section, 'knowledge_base'))
-        .orderBy(fieldConfig.sortOrder);
-      const articles = rows.map(parseKnowledgeBaseRow);
+      await migrateLegacyKnowledgeBaseArticles();
+      const rows = await db.select().from(knowledgeBaseArticles).orderBy(desc(knowledgeBaseArticles.updatedAt));
       const uniqueNames = (items: string[]) => {
         const seen = new Set<string>();
         return items.filter((item) => {
@@ -3942,15 +3957,10 @@ async function startServer() {
         });
       };
       const config = await loadKnowledgeBaseConfig();
+      const articles = rows.map((row) => parseKnowledgeBaseArticle(row));
       const categories = uniqueNames([...(config.categories || []), ...articles.map((article) => article.category).filter(Boolean)]);
       const tags = uniqueNames([...(config.tags || []), ...articles.flatMap((article) => article.tags || [])]);
-      const subcategories = uniqueNames([...(config.subcategories || []), ...articles.map((article) => article.subcategory).filter(Boolean)]);
-      const sectionNames = uniqueNames([...(config.sections || []), ...articles.map((article) => article.sectionName).filter(Boolean)]);
-      const sections = categories.map((category) => ({
-        category,
-        subcategories: uniqueNames(articles.filter((article) => normalizeStatus(article.category) === normalizeStatus(category)).map((article) => article.subcategory).filter(Boolean)),
-      }));
-      res.json({ categories, tags, subcategories, sectionNames, sections });
+      res.json({ categories, tags, subcategories: config.subcategories || [], sectionNames: config.sections || [], sections: categories.map((category) => ({ category, subcategories: [] })) });
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch knowledge base metadata' });
     }
@@ -3958,12 +3968,11 @@ async function startServer() {
 
   app.get('/api/knowledge-base/suggest', authenticate, async (req, res) => {
     try {
+      await migrateLegacyKnowledgeBaseArticles();
       const query = String(req.query.q || '').trim().toLowerCase();
       if (!query) return res.json([]);
-      const rows = await db.select().from(fieldConfig)
-        .where(eq(fieldConfig.section, 'knowledge_base'))
-        .orderBy(fieldConfig.sortOrder);
-      const suggestions = rows.map(parseKnowledgeBaseRow)
+      const rows = await db.select().from(knowledgeBaseArticles).orderBy(desc(knowledgeBaseArticles.updatedAt));
+      const suggestions = rows.map((row) => parseKnowledgeBaseArticle(row))
         .filter((article) => `${article.title} ${article.tags.join(' ')}`.toLowerCase().includes(query))
         .slice(0, 8)
         .map((article) => ({ id: article.id, title: article.title, category: article.category, tags: article.tags }));
@@ -3973,32 +3982,78 @@ async function startServer() {
     }
   });
 
+  app.post('/api/knowledge-base/attachments', authenticate, isAdmin, async (req, res) => {
+    try {
+      const { articleId, fileName, fileSize, mimeType, dataUrl } = req.body || {};
+      const size = Number(fileSize || 0);
+      if (!fileName || !dataUrl) return res.status(400).json({ error: 'Upload failed, please retry' });
+      if (size > 5 * 1024 * 1024) return res.status(400).json({ error: 'File exceeds 5MB limit' });
+      const allowed = ['image/png', 'image/jpg', 'image/jpeg', 'image/webp'];
+      if (!allowed.includes(String(mimeType || '').toLowerCase())) return res.status(400).json({ error: 'Unsupported file type' });
+      const match = String(dataUrl).match(/^data:(image\/(?:png|jpe?g|webp));base64,(.+)$/i);
+      if (!match) return res.status(400).json({ error: 'Unsupported file type' });
+      const ext = match[1].split('/')[1].replace('jpeg', 'jpg');
+      const safeName = `${Date.now()}_${randomBytes(6).toString('hex')}.${ext}`;
+      const target = path.join(kbUploadDir, safeName);
+      fs.writeFileSync(target, Buffer.from(match[2], 'base64'));
+      const fileUrl = `/uploads/kb/${safeName}`;
+      let attachment = {
+        id: crypto.randomUUID(),
+        articleId: articleId || null,
+        fileUrl,
+        fileName: String(fileName),
+        fileSize: size,
+        uploadedBy: (req as any).user.id,
+        uploadedAt: new Date(),
+      };
+      const [row] = await db.insert(knowledgeBaseAttachments).values(attachment).returning();
+      res.status(201).json(row);
+    } catch (err) {
+      console.error('Error uploading KB attachment:', err);
+      res.status(500).json({ error: 'Upload failed, please retry' });
+    }
+  });
+
+  app.delete('/api/knowledge-base/attachments/:id', authenticate, isAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(knowledgeBaseAttachments).where(eq(knowledgeBaseAttachments.id, req.params.id)).limit(1);
+      if (!row) return res.status(404).json({ error: 'Attachment not found' });
+      await db.delete(knowledgeBaseAttachments).where(eq(knowledgeBaseAttachments.id, req.params.id));
+      if (row.fileUrl?.startsWith('/uploads/kb/')) {
+        const target = path.join(uploadRoot, row.fileUrl.replace('/uploads/', ''));
+        if (fs.existsSync(target)) fs.unlinkSync(target);
+      }
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: 'Upload failed, please retry' });
+    }
+  });
+
   app.post("/api/knowledge-base", authenticate, isAdmin, async (req, res) => {
     try {
-      const payload = buildKnowledgeBasePayload(req.body || {}, null, (req as any).user);
+      const payload = buildKnowledgeBasePayload(req.body || {});
       if (!payload.title || !payload.content) return res.status(400).json({ error: "title and content are required" });
-      const invalidMasterData = await validateKnowledgeBaseMasterData(payload);
-      if (invalidMasterData.length > 0) return res.status(400).json({
+      const invalidConfig = await validateKnowledgeBaseConfig(payload);
+      if (invalidConfig.length > 0) return res.status(400).json({
         error: 'Invalid category or tag configuration. Please check Data Configuration.',
-        invalid: invalidMasterData,
+        invalid: invalidConfig,
       });
-      const [row] = await db.insert(fieldConfig).values({
+      const [row] = await db.insert(knowledgeBaseArticles).values({
         id: crypto.randomUUID(),
-        fieldKey: `kb_${Date.now()}_${randomBytes(4).toString('hex')}`,
-        fieldLabel: payload.title,
-        fieldType: 'text',
-        showInTable: false,
-        showInDetail: false,
-        isRequired: false,
-        isCustom: true,
-        dropdownOptions: JSON.stringify(payload),
-        section: 'knowledge_base',
-        sortOrder: Date.now(),
-        isActive: true,
+        title: payload.title,
+        content: payload.content,
+        category: payload.category,
+        tags: JSON.stringify(payload.tags),
+        visibility: payload.visibility,
+        status: payload.status,
         createdBy: (req as any).user.id,
         updatedAt: new Date(),
       }).returning();
-      res.status(201).json(parseKnowledgeBaseRow(row));
+      if (Array.isArray(req.body?.attachmentIds) && req.body.attachmentIds.length > 0) {
+        await db.update(knowledgeBaseAttachments).set({ articleId: row.id }).where(inArray(knowledgeBaseAttachments.id, req.body.attachmentIds));
+      }
+      const attachments = await loadKnowledgeBaseAttachments([String(row.id)]);
+      res.status(201).json(parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || []));
     } catch (err) {
       console.error('Error creating knowledge article:', err);
       res.status(500).json({ error: "Failed to create article", reason: (err as any)?.message || 'Unknown server error' });
@@ -4007,22 +4062,29 @@ async function startServer() {
 
   app.patch('/api/knowledge-base/:id', authenticate, isAdmin, async (req, res) => {
     try {
-      const [existing] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.id, req.params.id), eq(fieldConfig.section, 'knowledge_base'))).limit(1);
+      const [existing] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
       if (!existing) return res.status(404).json({ error: 'Article not found' });
-      const payload = buildKnowledgeBasePayload(req.body || {}, existing, (req as any).user);
-      const invalidMasterData = await validateKnowledgeBaseMasterData(payload);
-      if (invalidMasterData.length > 0) return res.status(400).json({
+      const payload = buildKnowledgeBasePayload(req.body || {});
+      const invalidConfig = await validateKnowledgeBaseConfig(payload);
+      if (invalidConfig.length > 0) return res.status(400).json({
         error: 'Invalid category or tag configuration. Please check Data Configuration.',
-        invalid: invalidMasterData,
+        invalid: invalidConfig,
       });
-      await db.update(fieldConfig).set({
-        fieldLabel: payload.title,
-        fieldType: 'text',
-        dropdownOptions: JSON.stringify(payload),
-        isActive: payload.status !== 'archived',
+      await db.update(knowledgeBaseArticles).set({
+        title: payload.title,
+        content: payload.content,
+        category: payload.category,
+        tags: JSON.stringify(payload.tags),
+        visibility: payload.visibility,
+        status: payload.status,
         updatedAt: new Date(),
-      }).where(eq(fieldConfig.id, req.params.id));
-      res.json({ ...payload, id: req.params.id, question: payload.title, answer: payload.content, showInPortalHelp: payload.visibility === 'public' });
+      }).where(eq(knowledgeBaseArticles.id, req.params.id));
+      if (Array.isArray(req.body?.attachmentIds) && req.body.attachmentIds.length > 0) {
+        await db.update(knowledgeBaseAttachments).set({ articleId: req.params.id }).where(inArray(knowledgeBaseAttachments.id, req.body.attachmentIds));
+      }
+      const [updated] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
+      const attachments = await loadKnowledgeBaseAttachments([String(req.params.id)]);
+      res.json(parseKnowledgeBaseArticle(updated, attachments.get(String(req.params.id)) || []));
     } catch (err) {
       console.error('Error updating knowledge article:', err);
       res.status(500).json({ error: 'Failed to update article' });

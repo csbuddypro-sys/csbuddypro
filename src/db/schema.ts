@@ -206,6 +206,30 @@ export const dropdownValues = pgTable("dropdown_values", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+
+export const knowledgeBaseArticles = pgTable("knowledge_base_articles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  category: text("category").notNull(),
+  tags: text("tags").default("[]").notNull(),
+  visibility: text("visibility").default("internal").notNull(),
+  status: text("status").default("draft").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const knowledgeBaseAttachments = pgTable("knowledge_base_attachments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  articleId: uuid("article_id").references(() => knowledgeBaseArticles.id),
+  fileUrl: text("file_url").notNull(),
+  fileName: text("file_name").notNull(),
+  fileSize: integer("file_size").notNull(),
+  uploadedBy: uuid("uploaded_by").references(() => users.id),
+  uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
+});
+
 export const aiConfig = pgTable("ai_config", {
   id: uuid("id").primaryKey().defaultRandom(),
   provider: text("provider").default("openai").notNull(), // openai, gemini
