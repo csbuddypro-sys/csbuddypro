@@ -1944,8 +1944,15 @@ async function startServer() {
 
   app.get("/api/admin/field-config", authenticate, isAdmin, async (req, res) => {
     try {
+      const invalidSystemFields = [
+        'knowledge_base_config',
+        'gamification_config',
+      ];
+      for (const fieldKey of invalidSystemFields) {
+        await db.update(fieldConfig).set({ isActive: false, showInTable: false, showInDetail: false, updatedAt: new Date() }).where(eq(fieldConfig.fieldKey, fieldKey));
+      }
       const config = await db.select().from(fieldConfig).orderBy(fieldConfig.sortOrder);
-      res.json(config);
+      res.json(config.filter((field: any) => !invalidSystemFields.includes(field.fieldKey) && !['knowledge_base_config', 'knowledge_base', 'gamification', 'gamification_events', 'platform_config', 'portal', 'api_management'].includes(field.section)));
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch field config" });
     }
@@ -3726,9 +3733,7 @@ async function startServer() {
       content: row.content,
       answer: row.content,
       category: row.category || 'General',
-      subcategory: '',
-      sectionName: '',
-      tags: Array.isArray(tags) ? tags : [],
+        tags: Array.isArray(tags) ? tags : [],
       status: row.status || 'draft',
       visibility: row.visibility || 'internal',
       roleVisibility: ['admin', 'csm'],
@@ -3821,8 +3826,6 @@ async function startServer() {
 
   const defaultKnowledgeBaseConfig = {
     categories: ['Product', 'Customer Success', 'Integrations', 'Administration'],
-    subcategories: ['Onboarding', 'Configuration', 'Troubleshooting', 'SOPs', 'Escalations', 'Playbooks'],
-    sections: ['Getting Started', 'User Setup', 'First Success Milestone'],
     tags: ['Onboarding', 'Renewal', 'Churn Prevention', 'Integration', 'Reporting'],
   };
 
@@ -3838,8 +3841,6 @@ async function startServer() {
 
   const sanitizeKnowledgeBaseConfig = (input: any = {}) => ({
     categories: normalizeConfigList(input.categories || []),
-    subcategories: normalizeConfigList(input.subcategories || []),
-    sections: normalizeConfigList(input.sections || []),
     tags: normalizeConfigList(input.tags || []),
   });
 
@@ -3848,8 +3849,6 @@ async function startServer() {
     const saved = row?.dropdownOptions ? safeParseJson(row.dropdownOptions, {}) : {};
     return sanitizeKnowledgeBaseConfig({
       categories: [...defaultKnowledgeBaseConfig.categories, ...(saved.categories || [])],
-      subcategories: [...defaultKnowledgeBaseConfig.subcategories, ...(saved.subcategories || [])],
-      sections: [...defaultKnowledgeBaseConfig.sections, ...(saved.sections || [])],
       tags: [...defaultKnowledgeBaseConfig.tags, ...(saved.tags || [])],
     });
   };
@@ -3960,7 +3959,7 @@ async function startServer() {
       const articles = rows.map((row) => parseKnowledgeBaseArticle(row));
       const categories = uniqueNames([...(config.categories || []), ...articles.map((article) => article.category).filter(Boolean)]);
       const tags = uniqueNames([...(config.tags || []), ...articles.flatMap((article) => article.tags || [])]);
-      res.json({ categories, tags, subcategories: config.subcategories || [], sectionNames: config.sections || [], sections: categories.map((category) => ({ category, subcategories: [] })) });
+      res.json({ categories, tags });
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch knowledge base metadata' });
     }

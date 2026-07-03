@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { FileText, FolderTree, Plus, Trash2 } from 'lucide-react';
 import AdminFieldConfig from './AdminFieldConfig';
 
-type KbConfig = { categories: string[]; subcategories: string[]; sections: string[]; tags: string[] };
-const emptyConfig: KbConfig = { categories: [], subcategories: [], sections: [], tags: [] };
+type KbConfig = { categories: string[]; tags: string[] };
+const emptyConfig: KbConfig = { categories: [], tags: [] };
 
 function uniqueList(items: string[]) {
   const seen = new Set<string>();
@@ -17,7 +17,7 @@ function uniqueList(items: string[]) {
 
 function KnowledgeBaseConfiguration() {
   const [config, setConfig] = useState<KbConfig>(emptyConfig);
-  const [draft, setDraft] = useState<Record<keyof KbConfig, string>>({ categories: '', subcategories: '', sections: '', tags: '' });
+  const [draft, setDraft] = useState<Record<keyof KbConfig, string>>({ categories: '', tags: '' });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -68,8 +68,6 @@ function KnowledgeBaseConfiguration() {
 
   const groups: Array<{ key: keyof KbConfig; title: string; help: string }> = [
     { key: 'categories', title: 'Categories', help: 'Top-level Knowledge Base groupings.' },
-    { key: 'subcategories', title: 'Subcategories', help: 'Secondary article groupings.' },
-    { key: 'sections', title: 'Sections', help: 'Optional article sections.' },
     { key: 'tags', title: 'Tags', help: 'Reusable article labels.' },
   ];
 
@@ -77,7 +75,7 @@ function KnowledgeBaseConfiguration() {
     <div className="space-y-5">
       <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
         <h2 className="flex items-center gap-2 text-xl font-bold text-zinc-900"><FolderTree className="h-5 w-5 text-primary" /> Knowledge Base</h2>
-        <p className="mt-1 text-sm text-zinc-500">Manage categories, subcategories, sections, and tags directly. These values are independent from field dropdowns and are used by article creation.</p>
+        <p className="mt-1 text-sm text-zinc-500">Manage article categories and tags directly. These values are independent from account/contact fields and are used by article creation.</p>
         {message && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
         {error && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       </div>
@@ -111,7 +109,7 @@ export default function DataConfigurationHub() {
   const [tab, setTab] = useState<'fields' | 'knowledge'>('fields');
   const tabs = [
     { id: 'fields', label: 'Fields', icon: FileText, description: 'Define field name, type, module, and dropdown options.' },
-    { id: 'knowledge', label: 'Knowledge Base', icon: FolderTree, description: 'Manage article categories, sections, and tags.' },
+    { id: 'knowledge', label: 'Knowledge Base', icon: FolderTree, description: 'Manage article categories and tags.' },
   ] as const;
 
   return (
@@ -119,7 +117,7 @@ export default function DataConfigurationHub() {
       <div className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
         <p className="text-sm font-semibold uppercase tracking-wider text-primary">Admin Panel → Data Configuration</p>
         <h1 className="text-3xl font-bold text-zinc-900">Data Configuration</h1>
-        <p className="mt-1 max-w-3xl text-sm text-zinc-500">A simplified configuration hub. Fields define the data model; Knowledge Base taxonomy is managed independently. Existing routes continue to open this page for compatibility.</p>
+        <p className="mt-1 max-w-3xl text-sm text-zinc-500">A simplified configuration hub. Fields define account/contact data only; Knowledge Base categories and tags are managed independently. Existing routes continue to open this page for compatibility.</p>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {tabs.map((item) => (
             <button key={item.id} onClick={() => setTab(item.id)} className={`rounded-2xl border p-4 text-left transition ${tab === item.id ? 'border-primary bg-primary/5 text-primary' : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-white'}`}>

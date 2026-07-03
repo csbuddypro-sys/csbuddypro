@@ -73,7 +73,7 @@ export default function AdminDashboard() {
     },
     {
       title: 'Knowledge Base Configuration',
-      description: 'Organize categories, subcategories, sections, tags, and visibility.',
+      description: 'Organize Knowledge Base categories, tags, and visibility.',
       items: [
         { label: 'Categories & Tags', path: '/admin/data-configuration', icon: BookOpen },
         { label: 'Knowledge Base Articles', path: '/knowledge-base', icon: FileText },
@@ -145,7 +145,7 @@ export default function AdminDashboard() {
         {[
           ['roles-permissions', 'Roles & Permissions', 'Admin and CSM roles remain active today; granular permissions are represented in the admin roadmap and API key scopes.'],
           ['audit-logs', 'Audit Logs', 'Account/contact changes, API requests, and portal events are grouped here as the audit surface expands.'],
-          ['knowledge-configuration', 'Knowledge Configuration', 'Categories, subcategories, sections, and tags are managed through Data Configuration.'],
+          ['knowledge-configuration', 'Knowledge Configuration', 'Categories and tags are managed through Data Configuration; articles live in the Knowledge Base module.'],
         ].map(([id, title, body]) => (
           <div id={id} key={title} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
             <p className="font-bold text-zinc-900">{title}</p>
