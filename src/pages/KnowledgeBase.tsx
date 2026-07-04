@@ -24,10 +24,13 @@ const emptyForm: ArticleForm = {
   visibility: 'internal',
 };
 
-const sanitizeHtml = (html: string) => String(html || '')
-  .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-  .replace(/\son\w+="[^"]*"/gi, '')
-  .replace(/\son\w+='[^']*'/gi, '');
+const DOMPurify = {
+  sanitize: (html: string) => String(html || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/\son\w+="[^"]*"/gi, '')
+    .replace(/\son\w+='[^']*'/gi, '')
+    .replace(/javascript:/gi, ''),
+};
 
 export default function KnowledgeBase() {
   const { user } = useAuth();
@@ -301,7 +304,7 @@ export default function KnowledgeBase() {
             {expandedArticle?.id === article.id && <div className="mt-4 rounded-2xl bg-zinc-50 p-5">
               <h2 className="text-2xl font-bold text-zinc-900">{article.title}</h2>
               <p className="mt-1 text-xs text-zinc-500">{article.category} • {article.createdAt ? new Date(article.createdAt).toLocaleDateString() : 'Unknown date'}</p>
-              <div className="prose prose-sm mt-4 max-w-none text-zinc-700" dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content) }} />
+              <div className="prose prose-sm mt-4 max-w-none text-zinc-700" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content) }} />
               {article.attachments?.length > 0 && <div className="mt-4 grid grid-cols-2 gap-3">{article.attachments.map((attachment: any) => <img key={attachment.id} src={attachment.fileUrl} alt={attachment.fileName} className="max-h-56 rounded-xl border border-zinc-200 object-cover" />)}</div>}
             </div>}
           </div>

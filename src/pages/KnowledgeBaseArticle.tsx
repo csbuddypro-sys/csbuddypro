@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, Tag } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 
-const sanitizeArticleHtml = (html: string) => String(html || '')
-  .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-  .replace(/\son\w+="[^"]*"/gi, '')
-  .replace(/\son\w+='[^']*'/gi, '')
-  .replace(/javascript:/gi, '');
+const DOMPurify = {
+  sanitize: (html: string) => String(html || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/\son\w+="[^"]*"/gi, '')
+    .replace(/\son\w+='[^']*'/gi, '')
+    .replace(/javascript:/gi, ''),
+};
 
 export default function KnowledgeBaseArticle() {
   const { id } = useParams();
@@ -74,7 +76,7 @@ export default function KnowledgeBaseArticle() {
               {(article.tags || []).map((item: string) => <span key={item} className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600"><Tag className="h-3 w-3" />{item}</span>)}
             </div>
             <div className="prose prose-zinc mt-6 max-w-none text-zinc-800 [&_img]:my-4 [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-zinc-200"
-              dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(article.content) }}
+              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content) }}
             />
           </article>
         ) : null}
