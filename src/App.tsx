@@ -15,7 +15,7 @@ import Goals from './pages/Goals';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminUsers from './pages/AdminUsers';
 import AdminHealthConfig from './pages/AdminHealthConfig';
-import AdminFieldConfig from './pages/AdminFieldConfig';
+
 import DashboardLayout from './components/layout/DashboardLayout';
 import ChangePassword from './pages/ChangePassword';
 import Tasks from './pages/Tasks';
@@ -36,6 +36,12 @@ import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
+import KnowledgeBaseArticle from './pages/KnowledgeBaseArticle';
+import ApiManagement from './pages/ApiManagement';
+import DataConfigurationHub from './pages/DataConfigurationHub';
+import ArchivedAccounts from './pages/ArchivedAccounts';
+import BrandingSettings from './pages/BrandingSettings';
+import GamificationSettings from './pages/GamificationSettings';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -78,6 +84,7 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           <Route path="/portal" element={<CustomerPortal />} />
+          <Route path="/knowledge-base/:id" element={<KnowledgeBaseArticle />} />
           {isEmpty ? (
             <>
               <Route path="/signup" element={<Signup />} />
@@ -91,6 +98,8 @@ export default function App() {
               <Route element={<DashboardLayout />}>
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/accounts" element={<Accounts />} />
+                <Route path="/accounts/archived" element={<ArchivedAccounts />} />
+                <Route path="/admin/accounts/archived" element={<ArchivedAccounts />} />
                 <Route path="/accounts/:id" element={<AccountDetail />} />
                 <Route path="/accounts/:id/edit" element={<AccountEditPage />} />
                 <Route path="/contacts" element={<Contacts />} />
@@ -118,9 +127,15 @@ export default function App() {
                 <Route path="/admin/dashboard" element={<AdminDashboard />} />
                 <Route path="/admin/users" element={<AdminUsers />} />
                 <Route path="/admin/health-config" element={<AdminHealthConfig />} />
-                <Route path="/admin/field-config" element={<AdminFieldConfig />} />
+                <Route path="/admin/field-config" element={<DataConfigurationHub />} />
+                <Route path="/admin/data-configuration" element={<DataConfigurationHub />} />
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
+                <Route path="/admin/api-management" element={<ApiManagement />} />
+                <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
+                <Route path="/admin/branding" element={<BrandingSettings />} />
+                <Route path="/admin/gamification" element={<GamificationSettings />} />
+                <Route path="/settings/master-data" element={<DataConfigurationHub />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
