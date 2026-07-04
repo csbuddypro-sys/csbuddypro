@@ -26,7 +26,8 @@ import {
   DatabaseZap,
   KeyRound,
   Database,
-  Trophy
+  Trophy,
+  X
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import BrandLogo from '../BrandLogo';
@@ -81,7 +82,12 @@ const adminItems = [
   { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];
 
-export default function Sidebar() {
+type SidebarProps = {
+  isOpen?: boolean;
+  onClose?: () => void;
+};
+
+export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -100,8 +106,18 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-72 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0 shadow-sm">
+    <aside
+      className={cn(
+        "fixed inset-y-0 left-0 z-40 flex h-screen w-72 flex-col border-r border-zinc-200 bg-white shadow-xl transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-sm",
+        isOpen ? "translate-x-0" : "-translate-x-full"
+      )}
+    >
       <div className="px-5 py-5 border-b border-zinc-100 bg-gradient-to-b from-zinc-50 to-white">
+        <div className="mb-3 flex justify-end lg:hidden">
+          <button onClick={onClose} aria-label="Close navigation" className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
         <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
           <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark showPowered />
         </div>
@@ -117,6 +133,7 @@ export default function Sidebar() {
               <Link
                 key={item.path}
                 to={item.path}
+                onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                   location.pathname === item.path
@@ -143,6 +160,7 @@ export default function Sidebar() {
               <Link
                 key={item.path}
                 to={item.path}
+                onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                   location.pathname === item.path
@@ -177,7 +195,7 @@ export default function Sidebar() {
           </div>
         </div>
 <button
-  onClick={() => navigate('/change-password')}
+  onClick={() => { onClose?.(); navigate('/change-password'); }}
   className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <Lock className="w-4 h-4" />
@@ -185,7 +203,7 @@ export default function Sidebar() {
 </button>
 
 <button
-  onClick={handleLogout}
+  onClick={() => { onClose?.(); handleLogout(); }}
   className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <LogOut className="w-4 h-4" />

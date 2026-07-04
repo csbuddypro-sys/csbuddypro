@@ -3731,6 +3731,17 @@ async function startServer() {
     }
   });
 
+  const embedKnowledgeBaseImages = (content: string, attachments: any[] = []) => {
+    let nextContent = String(content || '');
+    for (const attachment of attachments || []) {
+      const fileUrl = String(attachment?.fileUrl || '');
+      if (!fileUrl || nextContent.includes(fileUrl)) continue;
+      const fileName = String(attachment?.fileName || 'Knowledge Base image').replace(/"/g, '&quot;');
+      nextContent += `\n<p><img src="${fileUrl}" alt="${fileName}" style="max-width:100%;height:auto;border-radius:8px;" /></p>`;
+    }
+    return nextContent;
+  };
+
   const parseKnowledgeBaseArticle = (row: any, attachments: any[] = [], orgName = DEFAULT_BRANDING.companyName) => {
     const tags = safeParseJson(row.tags, []);
     return {
@@ -3738,8 +3749,8 @@ async function startServer() {
       title: row.title,
       question: row.title,
       summary: String(row.content || '').replace(/<[^>]*>/g, ' ').slice(0, 220),
-      content: row.content,
-      answer: row.content,
+      content: embedKnowledgeBaseImages(row.content, attachments),
+      answer: embedKnowledgeBaseImages(row.content, attachments),
       category: row.category || 'General',
         tags: Array.isArray(tags) ? tags : [],
       status: row.status || 'draft',
@@ -4119,7 +4130,13 @@ async function startServer() {
         await db.update(knowledgeBaseAttachments).set({ articleId: row.id }).where(inArray(knowledgeBaseAttachments.id, req.body.attachmentIds));
       }
       const attachments = await loadKnowledgeBaseAttachments([String(row.id)]);
-      res.status(201).json(parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || [], branding.companyName));
+      const articleAttachments = attachments.get(String(row.id)) || [];
+      const contentWithImages = embedKnowledgeBaseImages(row.content, articleAttachments);
+      if (contentWithImages !== row.content) {
+        await db.update(knowledgeBaseArticles).set({ content: contentWithImages, updatedAt: new Date() }).where(eq(knowledgeBaseArticles.id, row.id));
+        row.content = contentWithImages;
+      }
+      res.status(201).json(parseKnowledgeBaseArticle(row, articleAttachments, branding.companyName));
     } catch (err) {
       console.error('Error creating knowledge article:', err);
       res.status(500).json({ error: "Failed to create article", reason: (err as any)?.message || 'Unknown server error' });
@@ -4150,8 +4167,14 @@ async function startServer() {
       }
       const [updated] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
       const attachments = await loadKnowledgeBaseAttachments([String(req.params.id)]);
+      const articleAttachments = attachments.get(String(req.params.id)) || [];
+      const contentWithImages = embedKnowledgeBaseImages(updated.content, articleAttachments);
+      if (contentWithImages !== updated.content) {
+        await db.update(knowledgeBaseArticles).set({ content: contentWithImages, updatedAt: new Date() }).where(eq(knowledgeBaseArticles.id, req.params.id));
+        updated.content = contentWithImages;
+      }
       const branding = await readBrandingSettings();
-      res.json(parseKnowledgeBaseArticle(updated, attachments.get(String(req.params.id)) || [], branding.companyName));
+      res.json(parseKnowledgeBaseArticle(updated, articleAttachments, branding.companyName));
     } catch (err) {
       console.error('Error updating knowledge article:', err);
       res.status(500).json({ error: 'Failed to update article' });

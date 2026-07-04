@@ -154,7 +154,7 @@ export default function KnowledgeBase() {
       if (!res.ok) throw new Error(data?.error || 'Upload failed, please retry');
       setAttachments((current) => [...current, data]);
       setAttachmentIds((current) => [...current, data.id]);
-      setForm((current) => ({ ...current, content: `${current.content}\n<p><img src="${data.fileUrl}" alt="${data.fileName}" style="max-width:100%;height:auto;border-radius:12px;" /></p>` }));
+      setForm((current) => ({ ...current, content: `${current.content}\n<p><img src="${data.fileUrl}" alt="${data.fileName}" style="max-width:100%;height:auto;border-radius:8px;" /></p>` }));
     } catch (err: any) {
       setError(err?.message || 'Upload failed, please retry');
     } finally {
