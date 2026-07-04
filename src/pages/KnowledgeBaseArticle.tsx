@@ -69,7 +69,7 @@ export default function KnowledgeBaseArticle() {
             <h1 className="mt-3 text-3xl font-black tracking-tight text-zinc-950 sm:text-4xl">{article.title}</h1>
             {article.summary && <p className="mt-3 max-w-3xl text-base text-zinc-600">{article.summary}</p>}
             <div className="mt-5 flex flex-wrap items-center gap-4 border-b border-zinc-100 pb-5 text-sm text-zinc-500">
-              <span>Author: {article.authorName || article.createdBy || 'Knowledge Base Team'}</span>
+              <span className="inline-flex flex-col leading-tight sm:flex-row sm:items-center sm:gap-1"><span>👤 {article.authorName || article.authorOrgName}</span>{article.authorOrgName && article.authorOrgName !== article.authorName && <span className="text-xs text-zinc-400 sm:text-sm">({article.authorOrgName})</span>}</span>
               <span className="inline-flex items-center gap-1"><CalendarDays className="h-4 w-4" /> {article.createdAt ? new Date(article.createdAt).toLocaleDateString() : 'Unknown date'}</span>
               {(article.tags || []).map((item: string) => <span key={item} className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600"><Tag className="h-3 w-3" />{item}</span>)}
             </div>

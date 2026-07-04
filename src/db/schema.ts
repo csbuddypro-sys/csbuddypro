@@ -216,6 +216,9 @@ export const knowledgeBaseArticles = pgTable("knowledge_base_articles", {
   visibility: text("visibility").default("internal").notNull(),
   status: text("status").default("draft").notNull(),
   createdBy: uuid("created_by").references(() => users.id),
+  authorName: text("author_name"),
+  authorOrgName: text("author_org_name"),
+  authorOrgId: text("author_org_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

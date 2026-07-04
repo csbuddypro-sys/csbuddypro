@@ -10,7 +10,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
   customerFeedback, salesHandoffs, publicFormLinks, contactPersonas, playbookConfig,
   portalUsers, supportTickets, portalQuickLinks, aiConfig, supportTicketComments, contactAuditLogs, accountAuditLogs,
   offboardingRecords, settings, dropdownTypes, dropdownValues, knowledgeBaseArticles, knowledgeBaseAttachments } from './src/db/schema';
-import { eq, desc, and, gte, or, inArray, ilike } from "drizzle-orm";
+import { eq, desc, and, gte, or, inArray, ilike, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { createHash, randomBytes } from "crypto";
@@ -31,6 +31,14 @@ async function startServer() {
   const kbUploadDir = path.join(uploadRoot, 'kb');
   fs.mkdirSync(kbUploadDir, { recursive: true });
   app.use('/uploads', express.static(uploadRoot));
+
+  try {
+    await db.execute(sql`ALTER TABLE knowledge_base_articles ADD COLUMN IF NOT EXISTS author_name text`);
+    await db.execute(sql`ALTER TABLE knowledge_base_articles ADD COLUMN IF NOT EXISTS author_org_name text`);
+    await db.execute(sql`ALTER TABLE knowledge_base_articles ADD COLUMN IF NOT EXISTS author_org_id text`);
+  } catch (err) {
+    console.warn('Unable to ensure Knowledge Base author columns:', err);
+  }
 
   app.get("/api/auth/check-empty", async (req, res) => {
     try {
@@ -3723,7 +3731,7 @@ async function startServer() {
     }
   });
 
-  const parseKnowledgeBaseArticle = (row: any, attachments: any[] = []) => {
+  const parseKnowledgeBaseArticle = (row: any, attachments: any[] = [], orgName = DEFAULT_BRANDING.companyName) => {
     const tags = safeParseJson(row.tags, []);
     return {
       id: row.id,
@@ -3738,7 +3746,9 @@ async function startServer() {
       visibility: row.visibility || 'internal',
       roleVisibility: ['admin', 'csm'],
       authorId: row.createdBy || null,
-      authorName: 'CSBuddyPro Team',
+      authorName: row.authorName || orgName,
+      authorOrgName: row.authorOrgName || orgName,
+      authorOrgId: row.authorOrgId || null,
       version: 1,
       versionHistory: [],
       views: 0,
@@ -3767,6 +3777,9 @@ async function startServer() {
         visibility: ['internal', 'customer', 'both', 'public'].includes(String(meta.visibility || '').toLowerCase()) ? (meta.visibility === 'public' ? 'both' : meta.visibility) : 'internal',
         status: ['draft', 'published'].includes(String(meta.status || '').toLowerCase()) ? String(meta.status).toLowerCase() : (row.isActive ? 'published' : 'draft'),
         createdBy: row.createdBy || null,
+        authorName: meta.authorName || null,
+        authorOrgName: meta.authorOrgName || null,
+        authorOrgId: meta.authorOrgId || null,
         createdAt: row.updatedAt || new Date(),
         updatedAt: row.updatedAt || new Date(),
       };
@@ -3779,6 +3792,9 @@ async function startServer() {
       visibility: 'internal',
       status: row.isActive ? 'published' : 'draft',
       createdBy: row.createdBy || null,
+      authorName: null,
+      authorOrgName: null,
+      authorOrgId: null,
       createdAt: row.updatedAt || new Date(),
       updatedAt: row.updatedAt || new Date(),
     };
@@ -3800,6 +3816,9 @@ async function startServer() {
         visibility: legacy.visibility,
         status: legacy.status,
         createdBy: legacy.createdBy,
+        authorName: legacy.authorName,
+        authorOrgName: legacy.authorOrgName,
+        authorOrgId: legacy.authorOrgId,
         createdAt: legacy.createdAt,
         updatedAt: legacy.updatedAt,
       });
@@ -3928,7 +3947,8 @@ async function startServer() {
       const status = String(req.query.status || '').trim().toLowerCase();
       const rows = await db.select().from(knowledgeBaseArticles).orderBy(desc(knowledgeBaseArticles.updatedAt));
       const attachmentMap = await loadKnowledgeBaseAttachments(rows.map((row) => String(row.id)));
-      let articles = rows.map((row) => parseKnowledgeBaseArticle(row, attachmentMap.get(String(row.id)) || []));
+      const branding = await readBrandingSettings();
+      let articles = rows.map((row) => parseKnowledgeBaseArticle(row, attachmentMap.get(String(row.id)) || [], branding.companyName));
       if (category && category !== 'all') articles = articles.filter((article) => article.category === category);
       if (tag && tag !== 'all') articles = articles.filter((article) => article.tags.map((t: string) => t.toLowerCase()).includes(tag));
       if (status && status !== 'all') articles = articles.filter((article) => article.status === status);
@@ -3956,7 +3976,8 @@ async function startServer() {
         });
       };
       const config = await loadKnowledgeBaseConfig();
-      const articles = rows.map((row) => parseKnowledgeBaseArticle(row));
+      const branding = await readBrandingSettings();
+      const articles = rows.map((row) => parseKnowledgeBaseArticle(row, [], branding.companyName));
       const categories = uniqueNames([...(config.categories || []), ...articles.map((article) => article.category).filter(Boolean)]);
       const tags = uniqueNames([...(config.tags || []), ...articles.flatMap((article) => article.tags || [])]);
       res.json({ categories, tags });
@@ -3971,7 +3992,8 @@ async function startServer() {
       const query = String(req.query.q || '').trim().toLowerCase();
       if (!query) return res.json([]);
       const rows = await db.select().from(knowledgeBaseArticles).orderBy(desc(knowledgeBaseArticles.updatedAt));
-      const suggestions = rows.map((row) => parseKnowledgeBaseArticle(row))
+      const branding = await readBrandingSettings();
+      const suggestions = rows.map((row) => parseKnowledgeBaseArticle(row, [], branding.companyName))
         .filter((article) => `${article.title} ${article.tags.join(' ')}`.toLowerCase().includes(query))
         .slice(0, 8)
         .map((article) => ({ id: article.id, title: article.title, category: article.category, tags: article.tags }));
@@ -4035,7 +4057,8 @@ async function startServer() {
       const [row] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
       if (!row) return res.status(404).json({ error: 'Article not found' });
       const attachments = await loadKnowledgeBaseAttachments([String(row.id)]);
-      const article = parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || []);
+      const branding = await readBrandingSettings();
+      const article = parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || [], branding.companyName);
 
       let canViewInternal = false;
       const sessionToken = req.cookies?.session;
@@ -4076,6 +4099,8 @@ async function startServer() {
         error: 'Invalid category or tag configuration. Please check Data Configuration.',
         invalid: invalidConfig,
       });
+      const branding = await readBrandingSettings();
+      const authorName = String((req as any).user?.name || (req as any).user?.email || branding.companyName).trim() || branding.companyName;
       const [row] = await db.insert(knowledgeBaseArticles).values({
         id: crypto.randomUUID(),
         title: payload.title,
@@ -4085,13 +4110,16 @@ async function startServer() {
         visibility: payload.visibility,
         status: payload.status,
         createdBy: (req as any).user.id,
+        authorName,
+        authorOrgName: branding.companyName,
+        authorOrgId: null,
         updatedAt: new Date(),
       }).returning();
       if (Array.isArray(req.body?.attachmentIds) && req.body.attachmentIds.length > 0) {
         await db.update(knowledgeBaseAttachments).set({ articleId: row.id }).where(inArray(knowledgeBaseAttachments.id, req.body.attachmentIds));
       }
       const attachments = await loadKnowledgeBaseAttachments([String(row.id)]);
-      res.status(201).json(parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || []));
+      res.status(201).json(parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || [], branding.companyName));
     } catch (err) {
       console.error('Error creating knowledge article:', err);
       res.status(500).json({ error: "Failed to create article", reason: (err as any)?.message || 'Unknown server error' });
@@ -4122,7 +4150,8 @@ async function startServer() {
       }
       const [updated] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
       const attachments = await loadKnowledgeBaseAttachments([String(req.params.id)]);
-      res.json(parseKnowledgeBaseArticle(updated, attachments.get(String(req.params.id)) || []));
+      const branding = await readBrandingSettings();
+      res.json(parseKnowledgeBaseArticle(updated, attachments.get(String(req.params.id)) || [], branding.companyName));
     } catch (err) {
       console.error('Error updating knowledge article:', err);
       res.status(500).json({ error: 'Failed to update article' });
