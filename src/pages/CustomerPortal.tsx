@@ -1,3 +1,10 @@
+
+const sanitizePortalHtml = (html: string) => String(html || '')
+  .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+  .replace(/\son\w+="[^"]*"/gi, '')
+  .replace(/\son\w+='[^']*'/gi, '')
+  .replace(/src="\//g, 'src="/');
+
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 import BrandLogo, { BRAND_NAME } from '../components/BrandLogo';
 
@@ -368,7 +375,10 @@ export default function CustomerPortal() {
             <input value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} placeholder="Search articles" className="mb-3 w-full px-4 py-2 border border-zinc-200 rounded-lg" />
             <div className="space-y-2">
               {(data?.knowledgeBase || []).filter((article: any) => !kbSearch || `${article.title} ${article.category} ${article.content}`.toLowerCase().includes(kbSearch.toLowerCase())).map((article: any) => (
-                <details key={article.id} className="border border-zinc-200 rounded p-3"><summary className="font-medium cursor-pointer">{article.title} <span className="text-xs text-zinc-500">({article.category})</span></summary><p className="text-sm text-zinc-600 mt-2 whitespace-pre-wrap">{article.content}</p></details>
+                <details key={article.id} className="border border-zinc-200 rounded p-3">
+                  <summary className="font-medium cursor-pointer">{article.title} <span className="text-xs text-zinc-500">({article.category})</span></summary>
+                  <div className="prose prose-sm mt-3 max-w-none text-zinc-700" dangerouslySetInnerHTML={{ __html: sanitizePortalHtml(article.content) }} />
+                </details>
               ))}
               {(data?.knowledgeBase || []).length === 0 && <p className="text-sm text-zinc-500">No customer-facing articles are available.</p>}
             </div>
