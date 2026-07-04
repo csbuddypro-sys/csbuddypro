@@ -36,6 +36,7 @@ import AIPrioritization from './pages/AIPrioritization';
 import AdminAISettings from './pages/AdminAISettings';
 import FormSubmissions from './pages/FormSubmissions';
 import KnowledgeBase from './pages/KnowledgeBase';
+import KnowledgeBaseArticle from './pages/KnowledgeBaseArticle';
 import ApiManagement from './pages/ApiManagement';
 import DataConfigurationHub from './pages/DataConfigurationHub';
 import ArchivedAccounts from './pages/ArchivedAccounts';
@@ -83,6 +84,7 @@ export default function App() {
         <Routes>
           <Route path="/public/forms/:token" element={<PublicForm />} />
           <Route path="/portal" element={<CustomerPortal />} />
+          <Route path="/knowledge-base/:id" element={<KnowledgeBaseArticle />} />
           {isEmpty ? (
             <>
               <Route path="/signup" element={<Signup />} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { BookOpen, Download, Edit, FileText, ImagePlus, Search, Upload, X } from 'lucide-react';
 import { useAuth } from '../auth';
 
@@ -30,6 +31,7 @@ const sanitizeHtml = (html: string) => String(html || '')
 
 export default function KnowledgeBase() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [articles, setArticles] = useState<any[]>([]);
   const [meta, setMeta] = useState<any>({ categories: [], tags: [] });
   const [kbConfig, setKbConfig] = useState<any>({ categories: [], tags: [] });
@@ -285,8 +287,8 @@ export default function KnowledgeBase() {
         {loading ? <p className="p-6 text-sm text-zinc-500">Loading articles…</p> : pagedArticles.length === 0 ? <p className="p-6 text-sm text-zinc-500">No articles match your filters.</p> : pagedArticles.map((article) => (
           <div key={article.id} className="border-b border-zinc-100 px-4 py-4 last:border-0">
             <div className="grid grid-cols-12 items-start gap-3">
-              <button onClick={() => setExpandedArticle(expandedArticle?.id === article.id ? null : article)} className="col-span-5 text-left">
-                <p className="truncate font-bold text-zinc-900">{article.title}</p>
+              <button onClick={() => navigate(`/knowledge-base/${article.id}`)} className="col-span-5 text-left">
+                <p className="truncate font-bold text-zinc-900 hover:text-primary">{article.title}</p>
                 <p className="mt-1 line-clamp-1 text-xs text-zinc-500">{article.summary || String(article.content || '').replace(/<[^>]*>/g, ' ').slice(0, 140)}</p>
                 <div className="mt-2 flex flex-wrap gap-1">{(article.tags || []).map((item: string) => <span key={item} className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">#{item}</span>)}</div>
               </button>

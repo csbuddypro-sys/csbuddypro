@@ -4028,6 +4028,45 @@ async function startServer() {
     }
   });
 
+
+  app.get('/api/knowledge-base/:id', async (req, res) => {
+    try {
+      await migrateLegacyKnowledgeBaseArticles();
+      const [row] = await db.select().from(knowledgeBaseArticles).where(eq(knowledgeBaseArticles.id, req.params.id)).limit(1);
+      if (!row) return res.status(404).json({ error: 'Article not found' });
+      const attachments = await loadKnowledgeBaseAttachments([String(row.id)]);
+      const article = parseKnowledgeBaseArticle(row, attachments.get(String(row.id)) || []);
+
+      let canViewInternal = false;
+      const sessionToken = req.cookies?.session;
+      if (sessionToken) {
+        try {
+          jwt.verify(sessionToken, JWT_SECRET);
+          canViewInternal = true;
+        } catch {}
+      }
+
+      if (!canViewInternal) {
+        const portalToken = req.cookies?.portal_session;
+        if (portalToken) {
+          try {
+            const decoded: any = jwt.verify(portalToken, JWT_SECRET);
+            if (decoded?.type !== 'portal') throw new Error('Invalid portal token');
+          } catch {
+            return res.status(401).json({ error: 'Unauthorized' });
+          }
+        }
+        const customerVisible = ['customer', 'both'].includes(String(article.visibility || '').toLowerCase()) && String(article.status || '').toLowerCase() === 'published';
+        if (!customerVisible) return res.status(404).json({ error: 'Article not found' });
+      }
+
+      res.json(article);
+    } catch (err) {
+      console.error('Error fetching knowledge article:', err);
+      res.status(500).json({ error: 'Failed to fetch article' });
+    }
+  });
+
   app.post("/api/knowledge-base", authenticate, isAdmin, async (req, res) => {
     try {
       const payload = buildKnowledgeBasePayload(req.body || {});

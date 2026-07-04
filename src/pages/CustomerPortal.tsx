@@ -1,11 +1,5 @@
-
-const sanitizePortalHtml = (html: string) => String(html || '')
-  .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-  .replace(/\son\w+="[^"]*"/gi, '')
-  .replace(/\son\w+='[^']*'/gi, '')
-  .replace(/src="\//g, 'src="/');
-
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import BrandLogo, { BRAND_NAME } from '../components/BrandLogo';
 
 export default function CustomerPortal() {
@@ -30,6 +24,7 @@ export default function CustomerPortal() {
   const [ticketFeedback, setTicketFeedback] = useState({ comments: '', overallExperience: 5, communication: 5, resolutionTime: 5, productSatisfaction: 5, csat: 5, nps: 8 });
   const [generalFeedback, setGeneralFeedback] = useState({ category: 'General', rating: 5, comments: '' });
   const [activePage, setActivePage] = useState('Dashboard');
+  const navigate = useNavigate();
 
   const load = async () => {
     const res = await fetch('/api/portal/me');
@@ -375,10 +370,10 @@ export default function CustomerPortal() {
             <input value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} placeholder="Search articles" className="mb-3 w-full px-4 py-2 border border-zinc-200 rounded-lg" />
             <div className="space-y-2">
               {(data?.knowledgeBase || []).filter((article: any) => !kbSearch || `${article.title} ${article.category} ${article.content}`.toLowerCase().includes(kbSearch.toLowerCase())).map((article: any) => (
-                <details key={article.id} className="border border-zinc-200 rounded p-3">
-                  <summary className="font-medium cursor-pointer">{article.title} <span className="text-xs text-zinc-500">({article.category})</span></summary>
-                  <div className="prose prose-sm mt-3 max-w-none text-zinc-700" dangerouslySetInnerHTML={{ __html: sanitizePortalHtml(article.content) }} />
-                </details>
+                <button key={article.id} onClick={() => navigate(`/knowledge-base/${article.id}`)} className="w-full rounded-xl border border-zinc-200 p-4 text-left hover:border-primary/30 hover:bg-primary/5">
+                  <span className="block font-bold text-zinc-900">{article.title} <span className="text-xs font-medium text-zinc-500">({article.category})</span></span>
+                  <span className="mt-1 block text-sm text-zinc-500">{article.summary || String(article.content || '').replace(/<[^>]*>/g, ' ').slice(0, 160)}</span>
+                </button>
               ))}
               {(data?.knowledgeBase || []).length === 0 && <p className="text-sm text-zinc-500">No customer-facing articles are available.</p>}
             </div>
