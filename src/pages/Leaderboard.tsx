@@ -16,6 +16,12 @@ interface LeaderboardUser {
   avgHealth: number;
   qbrCompleted: number;
   churnCount: number;
+  totalPoints?: number;
+  qbrPoints?: number;
+  healthPoints?: number;
+  ticketPoints?: number;
+  churnPoints?: number;
+  recentEvents?: any[];
 }
 
 const BADGES = [
@@ -25,14 +31,7 @@ const BADGES = [
   { label: 'Expansion King',   icon: Zap,         color: 'text-rose-500',   condition: (u: LeaderboardUser) => u.avgHealth >= 80 },
 ];
 
-// Points formula: health×2 + qbr×10 + accounts×5 - churn×20
-const calcPoints = (u: LeaderboardUser) =>
-  Math.max(0,
-    (u.avgHealth ?? 0) * 2 +
-    (u.qbrCompleted ?? 0) * 10 +
-    (u.accountCount ?? 0) * 5 -
-    (u.churnCount ?? 0) * 20
-  );
+const getPoints = (u: LeaderboardUser) => Number(u.totalPoints ?? 0);
 
 const getRankIcon = (rank: number) => {
   if (rank === 1) return <Trophy className="w-5 h-5 text-amber-400" />;
@@ -45,11 +44,12 @@ export default function Leaderboard() {
   const user = useAuth();
   const [csms, setCsms] = useState<LeaderboardUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState('monthly');
 
   const fetchLeaderboard = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/leaderboard');
+      const res = await fetch(`/api/leaderboard?period=${period}`);
       const data = await res.json();
       if (Array.isArray(data)) setCsms(data);
     } catch (err) {
@@ -59,12 +59,11 @@ export default function Leaderboard() {
     }
   };
 
-  useEffect(() => { fetchLeaderboard(); }, []);
+  useEffect(() => { fetchLeaderboard(); }, [period]);
 
-  // Sort by computed points descending
   const ranked = useMemo(() =>
     [...csms]
-      .map(u => ({ ...u, points: calcPoints(u) }))
+      .map(u => ({ ...u, points: getPoints(u) }))
       .sort((a, b) => b.points - a.points)
       .map((u, i) => ({ ...u, rank: i + 1 })),
     [csms]
@@ -80,6 +79,9 @@ export default function Leaderboard() {
         Points: u.points,
         Accounts: u.accountCount,
         'Avg Health': u.avgHealth,
+        'QBR Points': u.qbrPoints ?? 0,
+        'Health Points': u.healthPoints ?? 0,
+        'Ticket Points': u.ticketPoints ?? 0,
         'QBRs Completed': u.qbrCompleted,
         'Churn Count': u.churnCount,
         'Total ARR': u.totalArr,
@@ -112,6 +114,11 @@ export default function Leaderboard() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <select value={period} onChange={(e) => setPeriod(e.target.value)} className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium">
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+          </select>
           <button
             onClick={handleExport}
             className="flex items-center gap-2 px-4 py-2 bg-white border border-zinc-200 rounded-lg text-sm font-medium hover:bg-zinc-50 transition-colors"
@@ -197,7 +204,9 @@ export default function Leaderboard() {
                         <span>{u.accountCount} accounts</span>
                         <span>Avg health {u.avgHealth}</span>
                         <span>{u.qbrCompleted} QBRs</span>
-                        <span>{u.churnCount} churns</span>
+                        <span>QBR {u.qbrPoints ?? 0} pts</span>
+                        <span>Health {u.healthPoints ?? 0} pts</span>
+                        <span>Tickets {u.ticketPoints ?? 0} pts</span>
                         <span>{u.totalArr} ARR</span>
                       </div>
                     </div>
@@ -268,9 +277,9 @@ export default function Leaderboard() {
             <h3 className="font-bold mb-4">How to earn points</h3>
             <div className="space-y-4 text-sm">
               {[
-                { icon: ShieldCheck, color: 'text-primary',   label: 'QBR Completed',      pts: '+10 pts' },
-                { icon: Zap,         color: 'text-amber-400', label: 'Health Improved',     pts: '+2 pts/pt' },
-                { icon: Target,      color: 'text-emerald-400',label: 'Account Managed',   pts: '+5 pts' },
+                { icon: ShieldCheck, color: 'text-primary',   label: 'QBR early/on time',      pts: '+10 / +8 pts' },
+                { icon: Zap,         color: 'text-amber-400', label: 'Health Improved',     pts: '+15 pts' },
+                { icon: Target,      color: 'text-emerald-400',label: 'QBR Coverage Bonus',   pts: '+20 pts' },
                 { icon: Trophy,      color: 'text-rose-400',  label: 'Churn Logged',        pts: '-20 pts' },
               ].map(item => (
                 <div key={item.label} className="flex items-center justify-between">
