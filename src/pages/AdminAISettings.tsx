@@ -36,8 +36,8 @@ export default function AdminAISettings() {
   return (
     <div className="max-w-3xl space-y-6 pb-12">
       <div>
-        <h1 className="text-3xl font-bold text-zinc-900">AI Integration Settings</h1>
-        <p className="text-zinc-500 mt-1">Configure provider and API key. AI prioritization is enabled only when active + key are set.</p>
+        <h1 className="text-3xl font-bold text-zinc-900">AI Settings</h1>
+        <p className="text-zinc-500 mt-1">Configure provider and API key. AI Insights are enabled only when active + key are set.</p>
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-6 space-y-4">
@@ -59,7 +59,7 @@ export default function AdminAISettings() {
 
         <label className="flex items-center gap-2 text-sm text-zinc-700">
           <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
-          Activate AI prioritization
+          Activate AI Insights
         </label>
 
         <button onClick={save} className="px-4 py-2 bg-primary text-white rounded-lg">Save AI Settings</button>

@@ -29,18 +29,37 @@ export default function AIPrioritization() {
     }
   }, [data.items, selectedAccountId]);
 
-  const selectedItem = (data.items || []).find((item: any) => item.accountId === selectedAccountId) || (data.items || [])[0];
+  const items = data.items || [];
+  const selectedItem = items.find((item: any) => item.accountId === selectedAccountId) || items[0];
+  const highRiskAccounts = items.filter((item: any) => Number(item.churnProbability || 0) >= 60).length;
+  const expansionOpportunities = items.filter((item: any) => Number(item.upsellProbability || 0) >= 50 || Number(item.crossSellProbability || 0) >= 50).length;
+  const upcomingRenewalsAtRisk = items.filter((item: any) => Number(item.renewalInDays || 9999) <= 90 && Number(item.churnProbability || 0) >= 40).length;
 
   return (
     <div className="space-y-6 pb-12">
       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-900">AI Revenue & Churn Predictions</h1>
-          <p className="text-zinc-500 mt-1">Predicted churn, upsell and cross-sell probability using call logs, notes, health, renewal timeline and NPS.</p>
+          <h1 className="text-3xl font-bold text-zinc-900">AI Insights</h1>
+          <p className="text-zinc-500 mt-1 max-w-3xl">AI analyzes customer health, usage, and engagement data to predict churn risk, expansion opportunities, and recommended actions.</p>
         </div>
         <div className="flex items-center gap-2 self-start">
           <button onClick={load} disabled={loading} className="px-4 py-2 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50 disabled:opacity-50">{loading ? 'Refreshing...' : 'Refresh'}</button>
         </div>
+      </div>
+
+
+      <div className="grid gap-4 md:grid-cols-3">
+        {[
+          { label: 'High Risk Accounts', value: highRiskAccounts, help: 'Accounts with elevated churn probability based on engagement, health, and activity.' },
+          { label: 'Expansion Opportunities', value: expansionOpportunities, help: 'Accounts likely to expand revenue through additional modules or usage.' },
+          { label: 'Upcoming Renewals at Risk', value: upcomingRenewalsAtRisk, help: 'Renewals due soon where churn probability needs immediate attention.' },
+        ].map((card) => (
+          <div key={card.label} title={card.help} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-semibold text-zinc-500">{card.label}</p>
+            <p className="mt-2 text-3xl font-black text-zinc-900">{card.value}</p>
+            <p className="mt-1 text-xs text-zinc-500">{card.help}</p>
+          </div>
+        ))}
       </div>
 
       <div className="bg-white border border-zinc-200 rounded-2xl p-5">
@@ -65,10 +84,21 @@ export default function AIPrioritization() {
           <p className="text-sm text-zinc-700">{selectedItem.accountSummary || selectedItem.predictionReason}</p>
           <p className="text-sm text-zinc-600"><strong>Latest interaction:</strong> {selectedItem.latestInteraction || 'No interactions logged'}</p>
           <div>
-            <p className="text-sm font-semibold text-zinc-800">Pending actions</p>
+            <p className="text-sm font-semibold text-zinc-800">Recommended Actions</p>
             <ul className="list-disc ml-6 text-sm text-zinc-700 mt-1 space-y-1">
               {(selectedItem.pendingTasks || []).slice(0, 5).map((task: string, idx: number) => <li key={idx}>{task}</li>)}
               {(selectedItem.nextActionItems || []).slice(0, 3).map((task: string, idx: number) => <li key={`ai-${idx}`}>{task}</li>)}
+            </ul>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {['Schedule review', 'Trigger playbook', 'Assign owner'].map((action) => <button key={action} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50">{action}</button>)}
+          </div>
+          <div className="rounded-xl bg-zinc-50 p-4">
+            <p className="text-sm font-semibold text-zinc-800">Why This Prediction</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-600">
+              <li>{Number(selectedItem.health || 0) < 60 ? 'Low health score' : 'Health score is being monitored'}</li>
+              <li>{selectedItem.latestInteraction ? 'Recent interaction available for context' : 'No recent interaction'}</li>
+              <li>{(selectedItem.pendingTasks || []).length ? 'Pending tasks require follow-up' : 'No pending tasks detected'}</li>
             </ul>
           </div>
         </div>
@@ -82,8 +112,8 @@ export default function AIPrioritization() {
                 <th className="px-4 py-3 font-semibold">Account</th>
                 <th className="px-4 py-3 font-semibold">Health</th>
                 <th className="px-4 py-3 font-semibold">NPS</th>
-                <th className="px-4 py-3 font-semibold">Churn %</th>
-                <th className="px-4 py-3 font-semibold">Upsell %</th>
+                <th className="px-4 py-3 font-semibold" title="Probability that the customer may churn based on engagement, health, and activity.">Churn %</th>
+                <th className="px-4 py-3 font-semibold" title="Likelihood of expanding revenue through additional modules or usage.">Upsell %</th>
                 <th className="px-4 py-3 font-semibold">Cross-sell %</th>
                 <th className="px-4 py-3 font-semibold">Renewal In</th>
                 <th className="px-4 py-3 font-semibold">Prediction Reason</th>

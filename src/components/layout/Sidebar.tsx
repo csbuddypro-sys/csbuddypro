@@ -59,7 +59,7 @@ const navigationSections = [
     title: 'Automation',
     items: [
       { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
-      { icon: BrainCircuit, label: 'AI Predictions', path: '/insights/ai-prioritization' },
+      { icon: BrainCircuit, label: 'AI Insights', path: '/insights/ai-prioritization' },
       { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
       { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
       { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
@@ -77,10 +77,8 @@ const adminItems = [
   { icon: Database, label: 'Data Configuration', path: '/admin/data-configuration' },
   { icon: Users, label: 'Customer Portal Configuration', path: '/admin/portal' },
   { icon: Settings, label: 'Branding', path: '/admin/branding' },
-  { icon: Bot, label: 'AI Configuration', path: '/admin/ai-config' },
-  { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
-  { icon: PlugZap, label: 'Integrations Hub', path: '/admin/integrations' },
-  { icon: Activity, label: 'Webhook Management', path: '/admin/webhooks' },
+  { icon: Bot, label: 'AI Settings', path: '/admin/ai-config' },
+  { icon: KeyRound, label: 'Integrations & API', path: '/admin/api-management' },
   { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];
 

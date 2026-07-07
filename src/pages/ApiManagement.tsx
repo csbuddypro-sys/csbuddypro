@@ -45,6 +45,7 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
   const [newKey, setNewKey] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activeSection, setActiveSection] = useState(initialSection === 'webhooks' ? 'webhooks' : 'api-keys');
 
   const activeKeys = useMemo(() => keys.filter((key) => key.status === 'active').length, [keys]);
   const totalRequests = useMemo(() => keys.reduce((sum, key) => sum + Number(key.usageCount || 0), 0), [keys]);
@@ -78,9 +79,7 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
   useEffect(() => { load(); }, []);
 
   useEffect(() => {
-    if (initialSection === 'webhooks') {
-      setTimeout(() => document.getElementById('webhooks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
-    }
+    if (initialSection === 'webhooks') setActiveSection('webhooks');
   }, [initialSection]);
 
   const togglePermission = (permission: string) => {
@@ -131,14 +130,26 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Module</p>
-          <h1 className="text-3xl font-bold text-zinc-900">API Management</h1>
+          <h1 className="text-3xl font-bold text-zinc-900">Integrations & API</h1>
           <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-            Create account-scoped API keys, assign permissions, and monitor request history for external integrations.
+            Manage API keys, webhooks, logs, analytics, and documentation from one integration workspace.
           </p>
         </div>
       </div>
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm">
+        {[
+          ['api-keys', 'API Keys'],
+          ['webhooks', 'Webhooks'],
+          ['logs', 'Logs & Analytics'],
+          ['docs', 'Documentation'],
+        ].map(([key, label]) => (
+          <button key={key} onClick={() => setActiveSection(key)} className={`rounded-xl px-4 py-2 text-sm font-bold transition ${activeSection === key ? 'bg-primary text-white' : 'text-zinc-600 hover:bg-zinc-50'}`}>{label}</button>
+        ))}
+      </div>
+
       {newKey && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
           <p className="text-sm font-bold text-emerald-900">Copy this API key now. It will not be shown again.</p>
@@ -151,7 +162,7 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-5">
+      {activeSection === 'logs' && <div className="grid gap-4 md:grid-cols-5">
         {[
           { label: 'Active API Keys', value: activeKeys, icon: ShieldCheck, color: 'text-emerald-600' },
           { label: 'API Calls Today', value: totalRequests, icon: Activity, color: 'text-blue-600' },
@@ -165,9 +176,9 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
             <p className="text-xs text-zinc-500">{metric.label}</p>
           </div>
         ))}
-      </div>
+      </div>}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(320px,420px)_1fr]">
+      {activeSection === 'api-keys' && <div className="grid gap-6 xl:grid-cols-[minmax(320px,420px)_1fr]">
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><Plus className="h-5 w-5 text-primary" /> Create API Key</h2>
           <div className="mt-5 space-y-4">
@@ -238,10 +249,10 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
             </div>
           )}
         </section>
-      </div>
+      </div>}
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <div className="grid gap-6">
+        {activeSection === 'docs' && <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><BookOpen className="h-5 w-5 text-primary" /> Documentation & Explorer</h2>
           <p className="mt-1 text-xs text-zinc-500">Business-object API groups with sample endpoints. OpenAPI remains available in <code>docs/openapi.yaml</code>.</p>
           <div className="mt-4 space-y-3">
@@ -254,10 +265,10 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
               </div>
             ))}
           </div>
-        </section>
+        </section>}
 
-        <section id="webhooks" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><RadioTower className="h-5 w-5 text-primary" /> Webhook Management</h2>
+        {activeSection === 'webhooks' && <section id="webhooks" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><RadioTower className="h-5 w-5 text-primary" /> Webhooks</h2>
           <p className="mt-1 text-xs text-zinc-500">Supported event catalog for the upcoming delivery configuration workflow.</p>
           <div className="mt-4 grid gap-2">
             {WEBHOOK_EVENTS.map((event) => (
@@ -267,9 +278,9 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
               </div>
             ))}
           </div>
-        </section>
+        </section>}
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        {activeSection === 'logs' && <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
           <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><BarChart3 className="h-5 w-5 text-primary" /> Logs & Analytics</h2>
           <p className="mt-1 text-xs text-zinc-500">Track usage, error rates, top endpoints, and response-time readiness from request logs.</p>
           <div className="mt-4 space-y-2">
@@ -280,7 +291,7 @@ export default function ApiManagement({ initialSection }: { initialSection?: str
               </div>
             )) : <p className="rounded-xl bg-zinc-50 p-3 text-sm text-zinc-500">No tracked endpoints yet. Requests will appear after API keys are used.</p>}
           </div>
-        </section>
+        </section>}
       </div>
     </div>
   );
