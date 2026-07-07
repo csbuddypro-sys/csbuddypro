@@ -42,6 +42,7 @@ import DataConfigurationHub from './pages/DataConfigurationHub';
 import ArchivedAccounts from './pages/ArchivedAccounts';
 import BrandingSettings from './pages/BrandingSettings';
 import GamificationSettings from './pages/GamificationSettings';
+import IntegrationsHub from './pages/IntegrationsHub';
 
 export default function App() {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -132,6 +133,7 @@ export default function App() {
                 <Route path="/admin/portal" element={<PortalAdmin />} />
                 <Route path="/admin/ai-config" element={<AdminAISettings />} />
                 <Route path="/admin/api-management" element={<ApiManagement />} />
+                <Route path="/admin/integrations" element={<IntegrationsHub />} />
                 <Route path="/admin/webhooks" element={<ApiManagement initialSection="webhooks" />} />
                 <Route path="/admin/branding" element={<BrandingSettings />} />
                 <Route path="/admin/gamification" element={<GamificationSettings />} />

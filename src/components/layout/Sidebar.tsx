@@ -25,6 +25,7 @@ import {
   Bot,
   DatabaseZap,
   KeyRound,
+  PlugZap,
   Database,
   Trophy,
   X
@@ -78,6 +79,7 @@ const adminItems = [
   { icon: Settings, label: 'Branding', path: '/admin/branding' },
   { icon: Bot, label: 'AI Configuration', path: '/admin/ai-config' },
   { icon: KeyRound, label: 'API Management', path: '/admin/api-management' },
+  { icon: PlugZap, label: 'Integrations Hub', path: '/admin/integrations' },
   { icon: Activity, label: 'Webhook Management', path: '/admin/webhooks' },
   { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];

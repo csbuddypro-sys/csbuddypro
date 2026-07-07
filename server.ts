@@ -1807,6 +1807,172 @@ async function startServer() {
     }
   };
 
+
+
+  const DEFAULT_INTEGRATIONS_CONFIG = {
+    slack: { enabled: false, workspaceName: '', defaultChannel: '', botTokenConfigured: false },
+    gmail: { enabled: false, fromEmail: '', oauthConfigured: false },
+    outlook: { enabled: false },
+  };
+
+  const readJsonFieldConfig = async (fieldKey: string, section: string, fallback: any) => {
+    const [row] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.fieldKey, fieldKey), eq(fieldConfig.section, section))).limit(1);
+    if (!row?.dropdownOptions) return fallback;
+    try { return { ...fallback, ...JSON.parse(row.dropdownOptions) }; } catch { return fallback; }
+  };
+
+  const upsertJsonFieldConfig = async ({ fieldKey, fieldLabel, section, payload, createdBy }: { fieldKey: string; fieldLabel: string; section: string; payload: any; createdBy?: string | null }) => {
+    const [existing] = await db.select().from(fieldConfig).where(and(eq(fieldConfig.fieldKey, fieldKey), eq(fieldConfig.section, section))).limit(1);
+    const values = {
+      fieldLabel,
+      fieldType: 'json',
+      showInTable: false,
+      showInDetail: false,
+      isRequired: false,
+      isCustom: false,
+      dropdownOptions: JSON.stringify(payload),
+      section,
+      sortOrder: Date.now(),
+      isActive: true,
+      updatedAt: new Date(),
+    };
+    if (existing) {
+      await db.update(fieldConfig).set(values).where(eq(fieldConfig.id, existing.id));
+      return { ...existing, ...values };
+    }
+    const [row] = await db.insert(fieldConfig).values({ id: crypto.randomUUID(), fieldKey, ...values, createdBy: createdBy || null }).returning();
+    return row;
+  };
+
+  const loadNotificationPreferences = async (userId: string) => readJsonFieldConfig(`notification_preferences_${userId}`, 'notification_preferences', {
+    slackEnabled: true,
+    emailEnabled: true,
+  });
+
+  const loadIntegrationsConfig = async () => readJsonFieldConfig('integrations_hub_config', 'platform_config', DEFAULT_INTEGRATIONS_CONFIG);
+
+  const getAccountNotificationRecipients = async (accountId: string) => {
+    const rows = await db.select({
+      assignmentId: accountAssignments.id,
+      roleType: accountAssignments.roleType,
+      userId: users.id,
+      name: users.name,
+      email: users.email,
+    })
+      .from(accountAssignments)
+      .innerJoin(users, eq(accountAssignments.csmId, users.id))
+      .where(and(eq(accountAssignments.accountId, accountId), eq(accountAssignments.isActive, true)));
+    const allowedRoles = new Set(['primary', 'secondary', 'secondary2']);
+    const seen = new Set<string>();
+    return rows.filter((row: any) => {
+      const role = normalizeAssignmentRole(row.roleType);
+      if (!allowedRoles.has(role) || seen.has(row.userId)) return false;
+      seen.add(row.userId);
+      return true;
+    }).map((row: any) => ({ ...row, roleType: normalizeAssignmentRole(row.roleType) }));
+  };
+
+  const recordExternalNotificationAttempt = async (payload: any) => {
+    await upsertJsonFieldConfig({
+      fieldKey: `integration_notification_${Date.now()}_${randomBytes(3).toString('hex')}`,
+      fieldLabel: `${payload.channel} notification: ${payload.eventType}`,
+      section: 'integration_notifications',
+      payload: { ...payload, createdAt: new Date().toISOString() },
+      createdBy: null,
+    });
+  };
+
+  const dispatchAccountEventNotification = async ({ accountId, eventType, title, message, severity = 'info', source = 'account_event' }: { accountId: string; eventType: string; title: string; message: string; severity?: 'info' | 'warning' | 'critical'; source?: string }) => {
+    const [account] = await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
+    if (!account) throw new Error('Account not found');
+    const integrations = await loadIntegrationsConfig();
+    const recipients = await getAccountNotificationRecipients(accountId);
+    const deliveries: any[] = [];
+    for (const recipient of recipients) {
+      const preferences = await loadNotificationPreferences(recipient.userId);
+      const contextualMessage = `${message} Account: ${account.name}.`;
+      await createNotification({ userId: recipient.userId, accountId, title, message: contextualMessage, severity, source });
+      if (integrations.slack?.enabled && preferences.slackEnabled) {
+        const payload = { channel: 'slack', eventType, accountId, accountName: account.name, recipientUserId: recipient.userId, recipientName: recipient.name, target: integrations.slack.defaultChannel || 'dm', message: contextualMessage };
+        await recordExternalNotificationAttempt(payload);
+        deliveries.push(payload);
+      }
+      if (integrations.gmail?.enabled && preferences.emailEnabled) {
+        const payload = { channel: 'gmail', eventType, accountId, accountName: account.name, recipientUserId: recipient.userId, recipientEmail: recipient.email, subject: title, message: contextualMessage };
+        await recordExternalNotificationAttempt(payload);
+        deliveries.push(payload);
+      }
+    }
+    return { account, recipients, deliveries };
+  };
+
+  app.get('/api/admin/integrations', authenticate, isAdmin, async (_req, res) => {
+    try { res.json(await loadIntegrationsConfig()); } catch { res.status(500).json({ error: 'Failed to load integrations' }); }
+  });
+
+  app.put('/api/admin/integrations', authenticate, isAdmin, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const payload = {
+        slack: {
+          enabled: Boolean(body.slack?.enabled),
+          workspaceName: String(body.slack?.workspaceName || '').trim(),
+          defaultChannel: String(body.slack?.defaultChannel || '').trim(),
+          botTokenConfigured: Boolean(body.slack?.botTokenConfigured),
+        },
+        gmail: {
+          enabled: Boolean(body.gmail?.enabled),
+          fromEmail: String(body.gmail?.fromEmail || '').trim(),
+          oauthConfigured: Boolean(body.gmail?.oauthConfigured),
+        },
+        outlook: { enabled: Boolean(body.outlook?.enabled) },
+        updatedAt: new Date().toISOString(),
+      };
+      await upsertJsonFieldConfig({ fieldKey: 'integrations_hub_config', fieldLabel: 'Integrations Hub Configuration', section: 'platform_config', payload, createdBy: (req as any).user?.id });
+      res.json(payload);
+    } catch (err) {
+      console.error('Error saving integrations:', err);
+      res.status(500).json({ error: 'Failed to save integrations' });
+    }
+  });
+
+  app.get('/api/notification-preferences', authenticate, async (req, res) => {
+    try { res.json(await loadNotificationPreferences((req as any).user.id)); } catch { res.status(500).json({ error: 'Failed to load notification preferences' }); }
+  });
+
+  app.put('/api/notification-preferences', authenticate, async (req, res) => {
+    try {
+      const payload = { slackEnabled: req.body?.slackEnabled !== false, emailEnabled: req.body?.emailEnabled !== false, updatedAt: new Date().toISOString() };
+      await upsertJsonFieldConfig({ fieldKey: `notification_preferences_${(req as any).user.id}`, fieldLabel: `Notification Preferences: ${(req as any).user.email}`, section: 'notification_preferences', payload, createdBy: (req as any).user.id });
+      res.json(payload);
+    } catch {
+      res.status(500).json({ error: 'Failed to save notification preferences' });
+    }
+  });
+
+  app.post('/api/notifications/account-event', authenticate, async (req, res) => {
+    try {
+      const { accountId, eventType } = req.body || {};
+      if (!accountId || !eventType) return res.status(400).json({ error: 'accountId and eventType are required' });
+      const titles: Record<string, string> = {
+        qbr_due: 'QBR Reminder',
+        renewal_due: 'Renewal Reminder',
+        ticket_created: 'Ticket Created',
+        ticket_escalated: 'Ticket Escalated',
+        health_score_drop: 'Health Score Drop',
+        customer_feedback_submitted: 'Customer Feedback Submitted',
+        churn_risk_triggered: 'Churn Risk Triggered',
+      };
+      const title = String(req.body.title || titles[eventType] || 'Account Notification');
+      const message = String(req.body.message || `${title} for this account.`);
+      const severity = (req.body.severity === 'critical' || req.body.severity === 'warning' || req.body.severity === 'info') ? req.body.severity : 'info';
+      const result = await dispatchAccountEventNotification({ accountId, eventType, title, message, severity, source: eventType });
+      res.json({ success: true, recipientCount: result.recipients.length, deliveries: result.deliveries });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to dispatch account notification' });
+    }
+  });
+
   app.get("/api/branding", async (_req, res) => {
     try {
       res.json(await readBrandingSettings());
