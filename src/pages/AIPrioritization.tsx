@@ -105,7 +105,25 @@ export default function AIPrioritization() {
       )}
 
       <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="space-y-3 p-3 md:hidden">
+          {!loading && (data.items || []).length === 0 && <div className="rounded-xl border border-zinc-200 p-4 text-sm text-zinc-500">No accounts found for predictions.</div>}
+          {(data.items || []).map((item: any) => (
+            <article key={item.accountId} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="min-w-0 text-base font-semibold text-zinc-900">{item.accountName}</h3>
+                <button type="button" onClick={() => setSelectedAccountId(item.accountId)} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90">View actions</button>
+              </div>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Health</dt><dd className="mt-1 text-zinc-800">{item.health}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Renewal In</dt><dd className="mt-1 text-zinc-800">{item.renewalInDays ?? '—'} days</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Churn %</dt><dd className="mt-1 font-semibold text-rose-700">{item.churnProbability ?? '—'}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Upsell %</dt><dd className="mt-1 font-semibold text-emerald-700">{item.upsellProbability ?? '—'}</dd></div>
+              </dl>
+              <p className="mt-3 text-sm text-zinc-600">{item.predictionReason}</p>
+            </article>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 uppercase text-xs tracking-wider">

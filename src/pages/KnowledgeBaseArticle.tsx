@@ -54,13 +54,13 @@ export default function KnowledgeBaseArticle() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
         {loading ? (
           <div className="rounded-3xl border border-zinc-200 bg-white p-8 text-sm text-zinc-500 shadow-sm">Loading article…</div>
         ) : error ? (
           <div className="rounded-3xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700 shadow-sm">{error}</div>
         ) : article ? (
-          <article className="rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+          <article className="w-full rounded-3xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-8">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-primary">
               <span>{article.category || 'Uncategorized'}</span>
               <span className="text-zinc-300">•</span>
@@ -68,7 +68,7 @@ export default function KnowledgeBaseArticle() {
               <span className="text-zinc-300">•</span>
               <span>{article.status || 'draft'}</span>
             </div>
-            <h1 className="mt-3 text-3xl font-black tracking-tight text-zinc-950 sm:text-4xl">{article.title}</h1>
+            <h1 className="mt-3 text-2xl font-black tracking-tight text-zinc-950 sm:text-4xl">{article.title}</h1>
             {article.summary && <p className="mt-3 max-w-3xl text-base text-zinc-600">{article.summary}</p>}
             <div className="mt-5 flex flex-wrap items-center gap-4 border-b border-zinc-100 pb-5 text-sm text-zinc-500">
               <span className="inline-flex flex-col leading-tight sm:flex-row sm:items-center sm:gap-1"><span>👤 {article.authorName || article.authorOrgName}</span>{article.authorOrgName && article.authorOrgName !== article.authorName && <span className="text-xs text-zinc-400 sm:text-sm">({article.authorOrgName})</span>}</span>

@@ -266,15 +266,17 @@ export default function KnowledgeBase() {
 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+      <section className="sticky top-16 z-10 rounded-2xl border border-zinc-200 bg-white/95 p-4 shadow-sm backdrop-blur lg:top-4">
         <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto]">
           <div className="relative">
             <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-400" />
             <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Search by title, category, or tags…" className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 py-3 pl-12 pr-4 text-sm outline-none focus:border-primary/40 focus:ring-2 focus:ring-primary/20" />
           </div>
-          <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All categories</option>{categoryOptions.map((item: string) => <option key={item} value={item}>{item}</option>)}</select>
-          <select value={tag} onChange={(e) => { setTag(e.target.value); setPage(1); }} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All tags</option>{tagOptions.map((item: string) => <option key={item} value={item}>{item}</option>)}</select>
-          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>
+          <div className="flex gap-2 overflow-x-auto pb-1 lg:contents">
+            <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} className="min-w-44 rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All categories</option>{categoryOptions.map((item: string) => <option key={item} value={item}>{item}</option>)}</select>
+            <select value={tag} onChange={(e) => { setTag(e.target.value); setPage(1); }} className="min-w-36 rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All tags</option>{tagOptions.map((item: string) => <option key={item} value={item}>{item}</option>)}</select>
+            <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="min-w-36 rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select>
+          </div>
         </div>
         {isAdmin && <div className="mt-4 flex flex-wrap gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm font-semibold hover:bg-zinc-50"><Upload className="h-4 w-4" /> Import CSV/JSON<input type="file" accept=".csv,.json" className="hidden" onChange={(e) => e.target.files?.[0] && importArticles(e.target.files[0])} /></label>
@@ -283,7 +285,21 @@ export default function KnowledgeBase() {
         </div>}
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <section className="space-y-3 lg:hidden">
+        {loading ? <p className="rounded-2xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500">Loading articles…</p> : pagedArticles.length === 0 ? <p className="rounded-2xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500">No articles match your filters.</p> : pagedArticles.map((article) => (
+          <article key={article.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+            <button onClick={() => navigate(`/knowledge-base/${article.id}`)} className="block w-full text-left">
+              <h2 className="text-lg font-bold leading-snug text-zinc-900">{article.title}</h2>
+              <p className="mt-2 line-clamp-3 text-sm leading-6 text-zinc-500">{article.summary || String(article.content || '').replace(/<[^>]*>/g, ' ').slice(0, 180)}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">{(article.tags || []).map((item: string) => <span key={item} className="rounded-full bg-zinc-100 px-2 py-1 text-[11px] font-semibold text-zinc-600">#{item}</span>)}</div>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs text-zinc-500"><span>{article.category}</span><span>•</span><span>{article.status}</span><span>•</span><span>{article.visibility}</span></div>
+            </button>
+            {isAdmin && <button onClick={() => editArticle(article)} className="mt-3 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-bold text-zinc-600 hover:bg-zinc-50">Edit article</button>}
+          </article>
+        ))}
+      </section>
+
+      <section className="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm lg:block">
         <div className="grid grid-cols-12 gap-3 border-b border-zinc-100 bg-zinc-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-zinc-500">
           <div className="col-span-5">Title</div><div className="col-span-2">Category</div><div className="col-span-1">Status</div><div className="col-span-2">Visibility</div><div className="col-span-1">Updated</div><div className="col-span-1 text-right">Actions</div>
         </div>
@@ -301,12 +317,6 @@ export default function KnowledgeBase() {
               <div className="col-span-1 text-xs text-zinc-500">{article.updatedAt ? new Date(article.updatedAt).toLocaleDateString() : '—'}</div>
               <div className="col-span-1 text-right">{isAdmin && <button onClick={() => editArticle(article)} className="inline-flex rounded-lg border border-zinc-200 p-2 hover:bg-zinc-50"><Edit className="h-4 w-4" /></button>}</div>
             </div>
-            {expandedArticle?.id === article.id && <div className="mt-4 rounded-2xl bg-zinc-50 p-5">
-              <h2 className="text-2xl font-bold text-zinc-900">{article.title}</h2>
-              <p className="mt-1 text-xs text-zinc-500">{article.category} • {article.createdAt ? new Date(article.createdAt).toLocaleDateString() : 'Unknown date'}</p>
-              <div className="prose prose-sm mt-4 max-w-none text-zinc-700" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content) }} />
-              {article.attachments?.length > 0 && <div className="mt-4 grid grid-cols-2 gap-3">{article.attachments.map((attachment: any) => <img key={attachment.id} src={attachment.fileUrl} alt={attachment.fileName} className="max-h-56 rounded-xl border border-zinc-200 object-cover" />)}</div>}
-            </div>}
           </div>
         ))}
       </section>

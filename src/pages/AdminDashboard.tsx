@@ -308,7 +308,21 @@ export default function AdminDashboard() {
             CSM Performance
           </h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="space-y-3 p-4 md:hidden">
+          {stats.csmPerformance.map((row: any, i: number) => (
+            <article key={i} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <h3 className="text-base font-semibold text-zinc-900">{row.name}</h3>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Accounts</dt><dd className="mt-1 text-zinc-800">{row.accounts}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">ARR</dt><dd className="mt-1 font-semibold text-zinc-900">{row.arr}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Avg Health</dt><dd className="mt-1 text-zinc-800">{row.health}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">NRR</dt><dd className={`mt-1 font-semibold ${retentionColor(row.nrr ?? 100)}`}>{row.nrr ?? 'N/A'}%</dd></div>
+              </dl>
+              <button type="button" className="mt-4 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-700">Review CSM</button>
+            </article>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
@@ -351,7 +365,22 @@ export default function AdminDashboard() {
             High-Value At-Risk
           </h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="space-y-3 p-4 md:hidden">
+          {stats.atRisk.map((row: any, i: number) => (
+            <article key={i} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-base font-semibold text-zinc-900">{row.name}</h3>
+                <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">{row.health} health</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">ARR</dt><dd className="mt-1 font-semibold text-zinc-900">{row.arr}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Risk reason</dt><dd className="mt-1 text-zinc-700">{row.reason}</dd></div>
+              </dl>
+              <button type="button" className="mt-4 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-700">Review account</button>
+            </article>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
