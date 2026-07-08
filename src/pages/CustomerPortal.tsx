@@ -24,6 +24,10 @@ export default function CustomerPortal() {
   const [ticketFeedback, setTicketFeedback] = useState({ comments: '', overallExperience: 5, communication: 5, resolutionTime: 5, productSatisfaction: 5, csat: 5, nps: 8 });
   const [generalFeedback, setGeneralFeedback] = useState({ category: 'General', rating: 5, comments: '' });
   const [activePage, setActivePage] = useState('Dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [qbrSearch, setQbrSearch] = useState('');
+  const [qbrFilter, setQbrFilter] = useState('all');
+  const [selectedQbr, setSelectedQbr] = useState<any>(null);
   const navigate = useNavigate();
 
   const load = async () => {
@@ -237,13 +241,27 @@ export default function CustomerPortal() {
 
   const statusOptions = Array.from(new Set(allTickets.map((t: any) => t.status).filter(Boolean)));
   const openTickets = allTickets.filter((t: any) => !['resolved', 'closed', 'completed'].includes(String(t.status || '').toLowerCase()));
-  const portalMenu = ['Dashboard', 'Account Overview', 'Contacts', 'QBRs', 'Tickets', 'Knowledge Base', 'Feedback', 'Escalation', 'Reports'];
+  const configuredModules = data?.portalConfig?.enabledModules || [];
+  const basePortalMenu = ['Dashboard', 'Account Overview', 'Tickets', 'QBRs', 'Knowledge Base'];
+  const portalMenu = basePortalMenu.filter((item) => configuredModules.length === 0 || configuredModules.includes(item));
+  const filteredQbrs = (data?.qbrs || []).filter((item: any) => {
+    const text = `${item.title || ''} ${item.objective || ''} ${item.status || ''}`.toLowerCase();
+    const matchesSearch = !qbrSearch.trim() || text.includes(qbrSearch.trim().toLowerCase());
+    const status = String(item.status || '').toLowerCase();
+    const matchesFilter = qbrFilter === 'all' || (qbrFilter === 'completed' ? status.includes('complete') : !status.includes('complete'));
+    return matchesSearch && matchesFilter;
+  });
+  const nextActions = [
+    (data?.qbrs || []).some((q: any) => !String(q.status || '').toLowerCase().includes('complete')) ? 'QBR due or upcoming' : '',
+    data?.account?.renewalDate ? `Renewal upcoming on ${new Date(data.account.renewalDate).toLocaleDateString()}` : '',
+    (data?.pendingTasks || []).length ? `${data.pendingTasks.length} pending task(s)` : '',
+  ].filter(Boolean);
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <header className="sticky top-0 z-20 bg-white border-b border-zinc-200">
-        <div className="max-w-5xl mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2"><BrandLogo className="h-9 w-auto object-contain" showPowered /><span className="font-semibold text-zinc-700">{BRAND_NAME} Portal</span></div>
+    <div className="min-h-screen bg-white">
+      <header className="sticky top-0 z-20 border-b border-zinc-200/80 bg-white/95 backdrop-blur">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2"><button onClick={() => setMobileNavOpen((v) => !v)} className="rounded-lg border border-zinc-200 px-2 py-1 text-sm md:hidden">☰</button><BrandLogo className="h-9 w-auto object-contain" showPowered /><span className="font-semibold text-zinc-700">{BRAND_NAME} Portal</span></div>
           <div className="relative">
             <button onClick={() => setShowUserMenu((v) => !v)} className="px-3 py-2 text-sm border border-zinc-200 rounded-lg bg-white hover:bg-zinc-50">{data?.user?.name}</button>
             {showUserMenu && (
@@ -256,72 +274,70 @@ export default function CustomerPortal() {
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto p-6 space-y-6">
+      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
         {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">{error}</div>}
-        <nav className="flex flex-wrap gap-2 rounded-2xl border border-zinc-200 bg-white p-3">
-          {portalMenu.map((item) => <button key={item} onClick={() => setActivePage(item)} className={`rounded-xl px-3 py-2 text-sm ${activePage === item ? 'bg-primary text-white' : 'bg-zinc-50 text-zinc-700 hover:bg-zinc-100'}`}>{item}</button>)}
+        <nav className={`${mobileNavOpen ? 'flex' : 'hidden'} md:flex flex-col md:flex-row gap-2 rounded-xl border border-zinc-200 bg-white p-2 sticky top-[58px] z-10`}>
+          {portalMenu.map((item) => <button key={item} onClick={() => { setActivePage(item); setMobileNavOpen(false); }} className={`rounded-lg px-3 py-2 text-left text-sm ${activePage === item ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'}`}>{item}</button>)}
         </nav>
-        <h1 className="text-3xl font-bold text-zinc-900">Welcome, {data?.user?.name}</h1>
+        <div>
+          <h1 className="text-3xl font-bold text-zinc-900">Welcome, {data?.user?.name}</h1>
+          <p className="mt-1 text-zinc-500">A simple workspace for your account, tickets, QBRs, and help articles.</p>
+        </div>
 
         {activePage === 'Dashboard' && (
           <div className="space-y-6">
             <div className="grid gap-3 md:grid-cols-4">
-              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-bold">{openTickets.length}</p></div>
-              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Pending Tasks</p><p className="text-2xl font-bold">{data?.pendingTasks?.length || 0}</p></div>
-              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Upcoming Renewal</p><p className="text-sm font-bold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
-              <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Last Feedback</p><p className="text-sm font-bold">{data?.lastFeedback?.createdAt ? new Date(data.lastFeedback.createdAt).toLocaleDateString() : 'Not submitted'}</p></div>
+              <div className="rounded-xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-semibold">{openTickets.length}</p></div>
+              <div className="rounded-xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Pending Tasks</p><p className="text-2xl font-semibold">{data?.pendingTasks?.length || 0}</p></div>
+              <div className="rounded-xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Renewal Date</p><p className="text-sm font-semibold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
+              <div className="rounded-xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Health Score</p><p className="text-2xl font-semibold">{data?.account?.health || '—'}</p></div>
             </div>
-            <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-              <h2 className="font-bold mb-2">Recent Actions Taken by CS Team</h2>
-              <div className="space-y-2">
-                {(data?.recentActions || []).map((action: any) => <div key={action.id} className="rounded-lg bg-zinc-50 p-2 text-sm"><span className="font-medium">{action.type}</span> — {action.summary}</div>)}
-                {(data?.recentActions || []).length === 0 && <p className="text-sm text-zinc-500">No recent actions yet.</p>}
+            <section className="rounded-xl border border-zinc-200 bg-white p-5">
+              <h2 className="text-lg font-semibold text-zinc-900">Next Actions</h2>
+              <div className="mt-3 space-y-2">
+                {nextActions.map((action) => <div key={action} className="rounded-lg border border-zinc-100 px-3 py-2 text-sm text-zinc-700">{action}</div>)}
+                {nextActions.length === 0 && <p className="text-sm text-zinc-500">You are all caught up.</p>}
               </div>
-            </div>
+            </section>
+            <section className="rounded-xl border border-zinc-200 bg-white p-5">
+              <h2 className="text-lg font-semibold text-zinc-900">Activity Feed</h2>
+              <div className="mt-3 space-y-2">
+                {(data?.recentActions || []).map((action: any) => <div key={action.id} className="rounded-lg border border-zinc-100 px-3 py-2 text-sm"><span className="font-medium">{action.type}</span> — {action.summary}</div>)}
+                {(data?.recentActions || []).length === 0 && <p className="text-sm text-zinc-500">No recent updates yet.</p>}
+              </div>
+            </section>
           </div>
         )}
 
         {activePage === 'Account Overview' && (
-          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-            <h2 className="font-bold mb-2">Account Snapshot</h2>
-            <div className="grid gap-3 md:grid-cols-2">
-              <p className="text-sm text-zinc-700">Name: {data?.account?.name}</p>
-              <p className="text-sm text-zinc-700">Renewal: {data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p>
-              <p className="text-sm text-zinc-700">Status: {data?.account?.status}</p>
-              <p className="text-sm text-zinc-700">Tier: {data?.account?.tier || '—'}</p>
-              <p className="text-sm text-zinc-700">Health: {data?.account?.health || '—'}</p>
-            </div>
-          </div>
-        )}
-
-        {activePage === 'Contacts' && (
-          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-            <h2 className="font-bold mb-3">Contacts</h2>
-            <div className="space-y-2">
-              {(data?.contacts || []).map((contact: any) => (
-                <div key={contact.id} className="rounded-xl border border-zinc-200 p-3 text-sm">
-                  <p className="font-semibold text-zinc-900">{contact.name || 'Unnamed contact'}</p>
-                  <p className="text-zinc-600">{contact.designation || contact.contactType || 'Contact'}</p>
-                  <p className="text-zinc-600">{contact.email || 'No email'}{contact.phone ? ` • ${contact.phone}` : ''}</p>
-                </div>
-              ))}
-              {(data?.contacts || []).length === 0 && <p className="text-sm text-zinc-500">No customer contacts are available yet.</p>}
-            </div>
+          <div className="space-y-6">
+            <section className="rounded-xl border border-zinc-200 bg-white p-5">
+              <h2 className="text-xl font-semibold text-zinc-900">{data?.account?.name}</h2>
+              <div className="mt-4 grid gap-3 md:grid-cols-4">
+                <div><p className="text-xs uppercase tracking-wide text-zinc-500">Lifecycle Status</p><span className="mt-1 inline-flex rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700">{data?.account?.status || '—'}</span></div>
+                <div><p className="text-xs uppercase tracking-wide text-zinc-500">Health Score</p><p className="mt-1 text-lg font-semibold text-zinc-900">{data?.account?.health || '—'}</p></div>
+                <div><p className="text-xs uppercase tracking-wide text-zinc-500">Renewal Date</p><p className="mt-1 text-lg font-semibold text-primary">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
+                <div><p className="text-xs uppercase tracking-wide text-zinc-500">Tier</p><p className="mt-1 text-lg font-semibold text-zinc-900">{data?.account?.tier || '—'}</p></div>
+              </div>
+            </section>
+            <section className="rounded-xl border border-zinc-200 bg-white p-5 space-y-3">
+              <h2 className="text-lg font-semibold text-zinc-900">Feedback</h2>
+              {(['overallExperience', 'communication', 'resolutionTime', 'productSatisfaction'] as const).map((key) => <label key={key} className="block text-sm"><span className="font-medium capitalize text-zinc-700">{key.replace(/([A-Z])/g, ' $1')}</span><select value={(ticketFeedback as any)[key]} onChange={(e) => setTicketFeedback({ ...ticketFeedback, [key]: Number(e.target.value), csat: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2">{[1,2,3,4,5].map((score) => <option key={score} value={score}>{'⭐'.repeat(score)} ({score}/5)</option>)}</select></label>)}
+              <textarea value={ticketFeedback.comments} onChange={(e) => setTicketFeedback({ ...ticketFeedback, comments: e.target.value })} placeholder="Comments" className="w-full rounded-lg border border-zinc-200 px-3 py-2" />
+              <button onClick={submitQuarterlyFeedback} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">Submit Feedback</button>
+            </section>
           </div>
         )}
 
         {activePage === 'QBRs' && (
-          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
-            <h2 className="font-bold mb-3">QBRs</h2>
-            <div className="space-y-2">
-              {(data?.qbrs || []).map((item: any) => (
-                <div key={item.id} className="rounded-xl border border-zinc-200 p-3 text-sm">
-                  <p className="font-semibold text-zinc-900">{item.title || item.objective || 'Quarterly Business Review'}</p>
-                  <p className="text-zinc-600">Scheduled: {item.scheduledDate ? new Date(item.scheduledDate).toLocaleDateString() : '—'}</p>
-                  <p className="text-zinc-600">Status: {item.status || '—'}</p>
-                </div>
-              ))}
-              {(data?.qbrs || []).length === 0 && <p className="text-sm text-zinc-500">No QBRs are scheduled yet.</p>}
+          <div className="rounded-xl border border-zinc-200 bg-white p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div><h2 className="text-xl font-semibold text-zinc-900">QBRs</h2><p className="text-sm text-zinc-500">Review past and upcoming business reviews.</p></div>
+              <div className="flex gap-2"><input value={qbrSearch} onChange={(e) => setQbrSearch(e.target.value)} placeholder="Search QBRs" className="rounded-lg border border-zinc-200 px-3 py-2 text-sm" /><select value={qbrFilter} onChange={(e) => setQbrFilter(e.target.value)} className="rounded-lg border border-zinc-200 px-3 py-2 text-sm"><option value="all">All</option><option value="completed">Completed</option><option value="upcoming">Upcoming</option></select></div>
+            </div>
+            <div className="mt-4 space-y-2">
+              {filteredQbrs.map((item: any) => <button key={item.id} onClick={() => setSelectedQbr(item)} className="w-full rounded-lg border border-zinc-100 px-3 py-3 text-left hover:bg-zinc-50"><span className="block font-semibold text-zinc-900">{item.title || item.objective || 'Quarterly Business Review'}</span><span className="mt-1 block text-sm text-zinc-500">{item.scheduledDate ? new Date(item.scheduledDate).toLocaleDateString() : '—'} · {item.status || 'Upcoming'}</span></button>)}
+              {filteredQbrs.length === 0 && <p className="text-sm text-zinc-500">No QBRs match your filters.</p>}
             </div>
           </div>
         )}
@@ -379,6 +395,20 @@ export default function CustomerPortal() {
             </div>
           </div>
         )}
+      </div>
+      {selectedQbr && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+          <div className="w-full max-w-3xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4"><div><h2 className="text-2xl font-bold text-zinc-900">{selectedQbr.title || selectedQbr.objective || 'Quarterly Business Review'}</h2><p className="mt-1 text-sm text-zinc-500">{selectedQbr.scheduledDate ? new Date(selectedQbr.scheduledDate).toLocaleDateString() : 'No date'} · {selectedQbr.status || 'Upcoming'}</p></div><button onClick={() => setSelectedQbr(null)} className="rounded-lg border border-zinc-200 px-3 py-1 text-sm">Close</button></div>
+            <div className="mt-6 grid gap-4">
+              <section className="rounded-xl border border-zinc-100 p-4"><h3 className="font-semibold text-zinc-900">Summary</h3><p className="mt-2 text-sm text-zinc-600">{selectedQbr.summary || selectedQbr.objective || 'No summary available.'}</p></section>
+              <section className="rounded-xl border border-zinc-100 p-4"><h3 className="font-semibold text-zinc-900">Notes</h3><p className="mt-2 text-sm text-zinc-600 whitespace-pre-wrap">{selectedQbr.notes || 'No notes yet.'}</p></section>
+              <section className="rounded-xl border border-zinc-100 p-4"><h3 className="font-semibold text-zinc-900">Action Items</h3><p className="mt-2 text-sm text-zinc-600 whitespace-pre-wrap">{selectedQbr.nextSteps || selectedQbr.actionItems || 'No action items recorded.'}</p></section>
+              <section className="rounded-xl border border-zinc-100 p-4"><h3 className="font-semibold text-zinc-900">Timeline</h3><p className="mt-2 text-sm text-zinc-600">Created {selectedQbr.createdAt ? new Date(selectedQbr.createdAt).toLocaleDateString() : '—'} · Updated {selectedQbr.updatedAt ? new Date(selectedQbr.updatedAt).toLocaleDateString() : '—'}</p></section>
+            </div>
+          </div>
+        </div>
+      )}
 
         {activePage === 'Feedback' && (
           <div className="space-y-6">

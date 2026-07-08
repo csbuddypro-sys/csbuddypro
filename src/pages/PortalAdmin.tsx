@@ -1,35 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Eye, Link as LinkIcon, Palette, Plus, Send, Settings2, ShieldCheck, Ticket, Users } from 'lucide-react';
+import { Eye, Plus, Search, Settings2, ShieldCheck, Users } from 'lucide-react';
 
 const defaultPortalConfig = {
   portalName: 'Customer Portal',
-  logoUrl: '',
-  faviconUrl: '',
-  loginBannerUrl: '',
-  welcomeMessage: 'Welcome to your customer success portal.',
-  primaryColor: '#2563eb',
-  secondaryColor: '#14b8a6',
-  buttonStyle: 'rounded',
-  typography: 'Inter',
-  cardStyle: 'soft',
   customDomain: '',
-  enabledModules: ['Dashboard', 'Account Overview', 'Tickets', 'Knowledge Base'],
+  enabledModules: ['Dashboard', 'Account Overview', 'Tickets', 'QBRs', 'Knowledge Base'],
   portalRoles: ['Portal Administrator', 'Customer Manager', 'Read Only'],
-  escalationContacts: [
-    { role: 'Customer Success Manager', name: '', email: '', phone: '' },
-    { role: 'Escalation Manager', name: '', email: '', phone: '' },
-    { role: 'Support Lead', name: '', email: '', phone: '' },
-  ],
 };
 
-const PORTAL_MODULES = ['Dashboard', 'Account Overview', 'Contacts', 'QBRs', 'Tickets', 'Knowledge Base', 'Feedback', 'Escalation', 'Reports'];
+const PORTAL_MODULES = ['Dashboard', 'Account Overview', 'Tickets', 'QBRs', 'Knowledge Base'];
 
 export default function PortalAdmin() {
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [contacts, setContacts] = useState<any[]>([]);
   const [portalUsers, setPortalUsers] = useState<any[]>([]);
   const [portalConfig, setPortalConfig] = useState(defaultPortalConfig);
-  const [userForm, setUserForm] = useState({ accountId: '', name: '', email: '', password: '', role: 'Customer Manager' });
+  const [userForm, setUserForm] = useState({ accountId: '', contactId: '', name: '', email: '', password: '', role: 'Customer Manager' });
   const [message, setMessage] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   const load = async () => {
     const [a, u, c] = await Promise.all([
@@ -39,14 +28,31 @@ export default function PortalAdmin() {
     ]);
     if (Array.isArray(a)) setAccounts(a);
     if (Array.isArray(u)) setPortalUsers(u);
-    setPortalConfig({ ...defaultPortalConfig, ...(c || {}) });
+    setPortalConfig({ ...defaultPortalConfig, ...(c || {}), enabledModules: (c?.enabledModules || defaultPortalConfig.enabledModules).filter((m: string) => PORTAL_MODULES.includes(m)) });
   };
 
   useEffect(() => { load(); }, []);
 
+  useEffect(() => {
+    if (!userForm.accountId) {
+      setContacts([]);
+      return;
+    }
+    fetch(`/api/accounts/${userForm.accountId}/contacts`)
+      .then((res) => res.json())
+      .then((data) => setContacts(Array.isArray(data) ? data : []))
+      .catch(() => setContacts([]));
+  }, [userForm.accountId]);
+
   const portalUrl = portalConfig.customDomain || `${window.location.origin}/portal`;
   const activeUsers = useMemo(() => portalUsers.filter((user) => user.isActive !== false).length, [portalUsers]);
   const activeAccountIds = useMemo(() => new Set(portalUsers.map((user) => user.accountId)).size, [portalUsers]);
+  const filteredUsers = useMemo(() => portalUsers.filter((user) => {
+    const text = `${user.name || ''} ${user.email || ''} ${user.accountName || ''} ${user.role || ''}`.toLowerCase();
+    const matchesSearch = !userSearch.trim() || text.includes(userSearch.trim().toLowerCase());
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? user.isActive !== false : user.isActive === false);
+    return matchesSearch && matchesStatus;
+  }), [portalUsers, userSearch, statusFilter]);
 
   const savePortalConfig = async () => {
     const res = await fetch('/api/admin/portal-config', {
@@ -54,7 +60,7 @@ export default function PortalAdmin() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(portalConfig),
     });
-    setMessage(res.ok ? 'Portal configuration saved.' : 'Unable to save portal configuration.');
+    setMessage(res.ok ? 'Portal navigation saved and will apply immediately.' : 'Unable to save portal configuration.');
   };
 
   const toggleModule = (module: string) => {
@@ -66,13 +72,22 @@ export default function PortalAdmin() {
     }));
   };
 
+  const chooseContact = (contactId: string) => {
+    const contact = contacts.find((item) => item.id === contactId);
+    setUserForm({ ...userForm, contactId, name: contact?.name || '', email: contact?.email || '' });
+  };
+
   const createUser = async () => {
-    await fetch('/api/admin/portal-users', {
+    const res = await fetch('/api/admin/portal-users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(userForm),
     });
-    setUserForm({ accountId: '', name: '', email: '', password: '', role: 'Customer Manager' });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) return setMessage(payload?.error || 'Unable to create portal login.');
+    setMessage('Customer login created.');
+    setUserForm({ accountId: '', contactId: '', name: '', email: '', password: '', role: 'Customer Manager' });
+    setContacts([]);
     load();
   };
 
@@ -83,129 +98,59 @@ export default function PortalAdmin() {
         <div>
           <p className="text-sm font-semibold uppercase tracking-wider text-primary">Platform Configuration</p>
           <h1 className="text-3xl font-bold text-zinc-900">Customer Portal Configuration</h1>
-          <p className="mt-1 max-w-3xl text-sm text-zinc-500">Manage portal branding, users, roles, navigation, and self-service customer success experiences while using Knowledge Base as the single source of truth for resources.</p>
+          <p className="mt-1 max-w-3xl text-sm text-zinc-500">Configure the portal navigation and customer access in a simple Notion-style workspace.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <a href="/portal" target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-bold text-zinc-700 hover:bg-zinc-50"><Eye className="h-4 w-4" /> Preview Portal</a>
-          <button onClick={savePortalConfig} className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white hover:bg-primary/90"><Settings2 className="h-4 w-4" /> Save Configuration</button>
+          <button onClick={savePortalConfig} className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white hover:bg-primary/90"><Settings2 className="h-4 w-4" /> Save Navigation</button>
         </div>
       </div>
 
       {message && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{message}</div>}
 
-      <section className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
-        {[
-          ['Portal URL', portalUrl, LinkIcon],
-          ['Active Users', activeUsers, Users],
-          ['Active Accounts', activeAccountIds, ShieldCheck],
-          ['Open Tickets', 'See Tickets', Ticket],
-          ['KB Usage', 'Tracked', BarChart3],
-          ['Portal Analytics', 'Ready', BarChart3],
-        ].map(([label, value, Icon]: any) => (
-          <div key={label} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
-            <Icon className="h-5 w-5 text-primary" />
-            <p className="mt-3 break-all text-lg font-bold text-zinc-900">{value}</p>
-            <p className="text-xs text-zinc-500">{label}</p>
-          </div>
-        ))}
+      <section className="grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-zinc-200 bg-white p-4"><ShieldCheck className="h-5 w-5 text-primary" /><p className="mt-3 break-all text-lg font-bold text-zinc-900">{portalUrl}</p><p className="text-xs text-zinc-500">Portal URL</p></div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-4"><Users className="h-5 w-5 text-primary" /><p className="mt-3 text-lg font-bold text-zinc-900">{activeUsers}</p><p className="text-xs text-zinc-500">Active Users</p></div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-4"><ShieldCheck className="h-5 w-5 text-primary" /><p className="mt-3 text-lg font-bold text-zinc-900">{activeAccountIds}</p><p className="text-xs text-zinc-500">Active Accounts</p></div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900"><Palette className="h-5 w-5 text-primary" /> Branding & Theme</h2>
-          <div className="mt-5 grid gap-4 md:grid-cols-2">
-            <input value={portalConfig.portalName} onChange={(e) => setPortalConfig({ ...portalConfig, portalName: e.target.value })} placeholder="Portal name" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input value={portalConfig.customDomain} onChange={(e) => setPortalConfig({ ...portalConfig, customDomain: e.target.value })} placeholder="portal.customer.com" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input value={portalConfig.logoUrl} onChange={(e) => setPortalConfig({ ...portalConfig, logoUrl: e.target.value })} placeholder="Portal logo URL" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input value={portalConfig.faviconUrl} onChange={(e) => setPortalConfig({ ...portalConfig, faviconUrl: e.target.value })} placeholder="Favicon URL" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input value={portalConfig.loginBannerUrl} onChange={(e) => setPortalConfig({ ...portalConfig, loginBannerUrl: e.target.value })} placeholder="Login banner URL" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input value={portalConfig.typography} onChange={(e) => setPortalConfig({ ...portalConfig, typography: e.target.value })} placeholder="Typography" className="rounded-xl border border-zinc-200 px-4 py-3 text-sm" />
-            <input type="color" value={portalConfig.primaryColor} onChange={(e) => setPortalConfig({ ...portalConfig, primaryColor: e.target.value })} className="h-12 rounded-xl border border-zinc-200 p-1" />
-            <input type="color" value={portalConfig.secondaryColor} onChange={(e) => setPortalConfig({ ...portalConfig, secondaryColor: e.target.value })} className="h-12 rounded-xl border border-zinc-200 p-1" />
-            <textarea value={portalConfig.welcomeMessage} onChange={(e) => setPortalConfig({ ...portalConfig, welcomeMessage: e.target.value })} placeholder="Welcome message" className="min-h-24 rounded-xl border border-zinc-200 px-4 py-3 text-sm md:col-span-2" />
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="font-bold text-zinc-900">Quick Actions</h2>
-          <div className="mt-4 grid gap-2">
-            {['Create Customer Login', 'Send Invitation', 'Preview Portal', 'Manage Branding'].map((action) => (
-              <button key={action} className="flex items-center gap-2 rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2 text-left text-sm font-semibold text-zinc-700 hover:bg-primary/5"><Send className="h-4 w-4 text-primary" /> {action}</button>
-            ))}
-          </div>
-          <div className="mt-5 rounded-xl bg-zinc-50 p-3 text-xs text-zinc-500">Portal roles: {portalConfig.portalRoles.join(', ')}</div>
-        </section>
-      </div>
-
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+      <section className="rounded-xl border border-zinc-200 bg-white p-6">
         <h2 className="font-bold text-zinc-900">Portal Navigation Configuration</h2>
-        <p className="mt-1 text-sm text-zinc-500">Enable modules globally today; the same framework is ready for role/account overrides.</p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {PORTAL_MODULES.map((module) => (
-            <label key={module} className="flex items-center gap-2 rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2 text-sm font-semibold text-zinc-700">
-              <input type="checkbox" checked={portalConfig.enabledModules.includes(module)} onChange={() => toggleModule(module)} />
-              {module}
-            </label>
-          ))}
+        <p className="mt-1 text-sm text-zinc-500">Only production-ready portal modules are available here. Changes apply on the next portal refresh.</p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {PORTAL_MODULES.map((module) => <label key={module} className="flex items-center gap-2 rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2 text-sm font-semibold text-zinc-700"><input type="checkbox" checked={portalConfig.enabledModules.includes(module)} onChange={() => toggleModule(module)} />{module}</label>)}
         </div>
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-        <h2 className="font-bold text-zinc-900">Escalation Contacts</h2>
-        <p className="mt-1 text-sm text-zinc-500">These contacts are shown in the customer portal Escalation page.</p>
-        <div className="mt-4 space-y-3">
-          {(portalConfig.escalationContacts || []).map((contact: any, index: number) => (
-            <div key={index} className="grid gap-2 md:grid-cols-4">
-              <input value={contact.role || ''} onChange={(e) => {
-                const next = [...(portalConfig.escalationContacts || [])];
-                next[index] = { ...next[index], role: e.target.value };
-                setPortalConfig({ ...portalConfig, escalationContacts: next });
-              }} placeholder="Role" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-              <input value={contact.name || ''} onChange={(e) => {
-                const next = [...(portalConfig.escalationContacts || [])];
-                next[index] = { ...next[index], name: e.target.value };
-                setPortalConfig({ ...portalConfig, escalationContacts: next });
-              }} placeholder="Name" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-              <input value={contact.email || ''} onChange={(e) => {
-                const next = [...(portalConfig.escalationContacts || [])];
-                next[index] = { ...next[index], email: e.target.value };
-                setPortalConfig({ ...portalConfig, escalationContacts: next });
-              }} placeholder="Email" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-              <input value={contact.phone || ''} onChange={(e) => {
-                const next = [...(portalConfig.escalationContacts || [])];
-                next[index] = { ...next[index], phone: e.target.value };
-                setPortalConfig({ ...portalConfig, escalationContacts: next });
-              }} placeholder="Phone" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm space-y-3">
-          <h2 className="flex items-center gap-2 font-bold text-zinc-900"><Plus className="h-5 w-5 text-primary" /> Create Customer Login</h2>
-          <select value={userForm.accountId} onChange={(e) => setUserForm({ ...userForm, accountId: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-4 py-2">
-            <option value="">Select account</option>
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-4 py-2">
-            {portalConfig.portalRoles.map((role) => <option key={role}>{role}</option>)}
-          </select>
+      <section className="rounded-xl border border-zinc-200 bg-white p-6 space-y-3">
+        <h2 className="flex items-center gap-2 font-bold text-zinc-900"><Plus className="h-5 w-5 text-primary" /> Create Customer Login</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          <select value={userForm.accountId} onChange={(e) => setUserForm({ accountId: e.target.value, contactId: '', name: '', email: '', password: userForm.password, role: userForm.role })} className="w-full rounded-xl border border-zinc-200 px-4 py-2"><option value="">Select Account</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <select value={userForm.contactId} onChange={(e) => chooseContact(e.target.value)} disabled={!userForm.accountId} className="w-full rounded-xl border border-zinc-200 px-4 py-2 disabled:bg-zinc-50"><option value="">Select Contact</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name} {c.email ? `(${c.email})` : ''}</option>)}</select>
+          <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} className="w-full rounded-xl border border-zinc-200 px-4 py-2">{portalConfig.portalRoles.map((role) => <option key={role}>{role}</option>)}</select>
+          <input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} placeholder="Temporary password" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
           <input value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} placeholder="Customer name" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
           <input value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} placeholder="Customer email" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
-          <input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} placeholder="Temporary password" className="w-full rounded-xl border border-zinc-200 px-4 py-2" />
-          <button onClick={createUser} className="rounded-xl bg-primary px-4 py-2 font-bold text-white">Create Login</button>
-        </section>
-      </div>
+        </div>
+        <button onClick={createUser} className="rounded-xl bg-primary px-4 py-2 font-bold text-white">Create Login</button>
+      </section>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+      <section className="rounded-xl border border-zinc-200 bg-white p-6">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <h2 className="font-bold text-zinc-900">Portal Users</h2>
-          <div className="mt-3 space-y-2">
-            {portalUsers.map((u) => <div key={u.id} className="rounded-xl bg-zinc-50 px-3 py-2 text-sm text-zinc-700">{u.name} ({u.email}) • {u.accountName}</div>)}
-          </div>
-        </section>
-      </div>
+          <div className="flex gap-2"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" /><input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search users" className="rounded-xl border border-zinc-200 py-2 pl-9 pr-3 text-sm" /></div><select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
+        </div>
+        <div className="mt-4 space-y-3 md:hidden">
+          {filteredUsers.map((u) => <article key={u.id} className="rounded-xl border border-zinc-100 p-3 text-sm"><p className="font-semibold text-zinc-900">{u.name}</p><p className="text-zinc-600">{u.email}</p><p className="mt-1 text-zinc-500">{u.accountName} · {u.role || 'Customer Manager'} · {u.isActive !== false ? 'Active' : 'Inactive'}</p></article>)}
+          {filteredUsers.length === 0 && <p className="text-sm text-zinc-500">No portal users found.</p>}
+        </div>
+        <div className="mt-4 hidden overflow-x-auto md:block">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-zinc-50 text-xs uppercase text-zinc-500"><tr><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th></tr></thead>
+            <tbody className="divide-y divide-zinc-100">{filteredUsers.map((u) => <tr key={u.id}><td className="px-4 py-3 font-medium text-zinc-900">{u.name}</td><td className="px-4 py-3">{u.email}</td><td className="px-4 py-3">{u.accountName}</td><td className="px-4 py-3">{u.role || 'Customer Manager'}</td><td className="px-4 py-3">{u.isActive !== false ? 'Active' : 'Inactive'}</td></tr>)}{filteredUsers.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-zinc-500">No portal users found.</td></tr>}</tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }
