@@ -1811,10 +1811,10 @@ async function startServer() {
 
   const DEFAULT_INTEGRATIONS_CONFIG = {
     slack: { enabled: false, workspaceName: '', defaultChannel: '', botTokenConfigured: false, webhookUrlConfigured: false },
-    gmail: { enabled: false, fromEmail: '', oauthConfigured: false },
-    outlook: { enabled: false, fromEmail: '', oauthConfigured: false, calendarEnabled: false },
+    gmail: { enabled: false, fromEmail: '', appPasswordConfigured: false },
+    outlook: { enabled: false, fromEmail: '', appPasswordConfigured: false, calendarEnabled: false },
     notifications: { qbrDue: true, renewalDue: true, ticketCreated: true, ticketEscalation: true, healthScoreDrop: true, customerFeedback: true },
-    routing: { primaryCsm: true, secondaryCsa: true, manager: false },
+    routing: { primaryCsm: true, secondaryCsa: true, secondaryCsa2: true, manager: false, fallbackEmail: '', channelSelection: 'both' },
   };
 
   const encryptSecret = (value: string) => {
@@ -1854,8 +1854,8 @@ async function startServer() {
     return {
       ...merged,
       slack: { ...merged.slack, webhookUrlEncrypted: undefined, webhookUrl: undefined, webhookUrlConfigured: Boolean(merged.slack.webhookUrlConfigured || merged.slack.webhookUrlEncrypted), botTokenConfigured: Boolean(merged.slack.botTokenConfigured || merged.slack.webhookUrlConfigured || merged.slack.webhookUrlEncrypted) },
-      gmail: { ...merged.gmail, accessTokenEncrypted: undefined, refreshTokenEncrypted: undefined, accessToken: undefined, refreshToken: undefined, oauthConfigured: Boolean(merged.gmail.oauthConfigured || merged.gmail.accessTokenEncrypted || merged.gmail.refreshTokenEncrypted) },
-      outlook: { ...merged.outlook, accessTokenEncrypted: undefined, refreshTokenEncrypted: undefined, accessToken: undefined, refreshToken: undefined, oauthConfigured: Boolean(merged.outlook.oauthConfigured || merged.outlook.accessTokenEncrypted || merged.outlook.refreshTokenEncrypted) },
+      gmail: { ...merged.gmail, appPasswordEncrypted: undefined, appPassword: undefined, appPasswordConfigured: Boolean(merged.gmail.appPasswordConfigured || merged.gmail.appPasswordEncrypted) },
+      outlook: { ...merged.outlook, appPasswordEncrypted: undefined, appPassword: undefined, appPasswordConfigured: Boolean(merged.outlook.appPasswordConfigured || merged.outlook.appPasswordEncrypted) },
     };
   };
 
@@ -1944,7 +1944,8 @@ async function startServer() {
     }
     const routeAllows = (roleType: string) => {
       if (roleType === 'primary') return integrations.routing?.primaryCsm !== false;
-      if (roleType === 'secondary' || roleType === 'secondary2') return integrations.routing?.secondaryCsa !== false;
+      if (roleType === 'secondary') return integrations.routing?.secondaryCsa !== false;
+      if (roleType === 'secondary2') return integrations.routing?.secondaryCsa2 !== false;
       return false;
     };
     const recipients = (await getAccountNotificationRecipients(accountId)).filter((recipient: any) => routeAllows(recipient.roleType));
@@ -1953,12 +1954,12 @@ async function startServer() {
       const preferences = await loadNotificationPreferences(recipient.userId);
       const contextualMessage = `${message} Account: ${account.name}.`;
       await createNotification({ userId: recipient.userId, accountId, title, message: contextualMessage, severity, source });
-      if (integrations.slack?.enabled && preferences.slackEnabled) {
+      if (integrations.slack?.enabled && preferences.slackEnabled && integrations.routing?.channelSelection !== 'email') {
         const payload = { channel: 'slack', eventType, accountId, accountName: account.name, recipientUserId: recipient.userId, recipientName: recipient.name, target: integrations.slack.defaultChannel || 'dm', message: contextualMessage };
         await recordExternalNotificationAttempt(payload);
         deliveries.push(payload);
       }
-      if (integrations.gmail?.enabled && preferences.emailEnabled) {
+      if (integrations.gmail?.enabled && preferences.emailEnabled && integrations.routing?.channelSelection !== 'slack') {
         const payload = { channel: 'gmail', eventType, accountId, accountName: account.name, recipientUserId: recipient.userId, recipientEmail: recipient.email, subject: title, message: contextualMessage };
         await recordExternalNotificationAttempt(payload);
         deliveries.push(payload);
@@ -1987,16 +1988,14 @@ async function startServer() {
         gmail: {
           enabled: Boolean(body.gmail?.enabled),
           fromEmail: String(body.gmail?.fromEmail || '').trim(),
-          accessTokenEncrypted: body.gmail?.accessToken ? encryptSecret(String(body.gmail.accessToken).trim()) : existing.gmail?.accessTokenEncrypted,
-          refreshTokenEncrypted: body.gmail?.refreshToken ? encryptSecret(String(body.gmail.refreshToken).trim()) : existing.gmail?.refreshTokenEncrypted,
-          oauthConfigured: Boolean(body.gmail?.accessToken || body.gmail?.refreshToken || existing.gmail?.accessTokenEncrypted || existing.gmail?.refreshTokenEncrypted || body.gmail?.oauthConfigured),
+          appPasswordEncrypted: body.gmail?.appPassword ? encryptSecret(String(body.gmail.appPassword).trim()) : existing.gmail?.appPasswordEncrypted,
+          appPasswordConfigured: Boolean(body.gmail?.appPassword || existing.gmail?.appPasswordEncrypted || body.gmail?.appPasswordConfigured),
         },
         outlook: {
           enabled: Boolean(body.outlook?.enabled),
           fromEmail: String(body.outlook?.fromEmail || '').trim(),
-          accessTokenEncrypted: body.outlook?.accessToken ? encryptSecret(String(body.outlook.accessToken).trim()) : existing.outlook?.accessTokenEncrypted,
-          refreshTokenEncrypted: body.outlook?.refreshToken ? encryptSecret(String(body.outlook.refreshToken).trim()) : existing.outlook?.refreshTokenEncrypted,
-          oauthConfigured: Boolean(body.outlook?.accessToken || body.outlook?.refreshToken || existing.outlook?.accessTokenEncrypted || existing.outlook?.refreshTokenEncrypted || body.outlook?.oauthConfigured),
+          appPasswordEncrypted: body.outlook?.appPassword ? encryptSecret(String(body.outlook.appPassword).trim()) : existing.outlook?.appPasswordEncrypted,
+          appPasswordConfigured: Boolean(body.outlook?.appPassword || existing.outlook?.appPasswordEncrypted || body.outlook?.appPasswordConfigured),
           calendarEnabled: Boolean(body.outlook?.calendarEnabled),
         },
         notifications: {
@@ -2010,7 +2009,10 @@ async function startServer() {
         routing: {
           primaryCsm: body.routing?.primaryCsm !== false,
           secondaryCsa: body.routing?.secondaryCsa !== false,
+          secondaryCsa2: body.routing?.secondaryCsa2 !== false,
           manager: Boolean(body.routing?.manager),
+          fallbackEmail: String(body.routing?.fallbackEmail || '').trim(),
+          channelSelection: ['slack', 'email', 'both'].includes(body.routing?.channelSelection) ? body.routing.channelSelection : 'both',
         },
         updatedAt: new Date().toISOString(),
       });
@@ -2046,6 +2048,7 @@ async function startServer() {
       if (channel === 'slack') {
         const webhookUrl = decryptSecret(config.slack?.webhookUrlEncrypted);
         if (!config.slack?.enabled) return res.status(400).json({ error: 'Slack integration is disabled' });
+        if (!webhookUrl) return res.status(400).json({ error: 'Invalid credentials or connection failed' });
         if (webhookUrl) {
           const response = await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: `QBR due for Acme Corp in 3 days`, channel: config.slack.defaultChannel || undefined }) });
           status = response.ok ? 'sent' : 'failed';
@@ -2054,9 +2057,11 @@ async function startServer() {
       }
       if (channel === 'gmail' && !config.gmail?.enabled) return res.status(400).json({ error: 'Gmail integration is disabled' });
       if (channel === 'outlook' && !config.outlook?.enabled) return res.status(400).json({ error: 'Outlook integration is disabled' });
-      if (channel === 'gmail' && config.gmail?.oauthConfigured) { status = 'simulated'; message = `Gmail test queued for ${to || config.gmail.fromEmail || 'configured recipient'}.`; }
-      if (channel === 'outlook' && config.outlook?.oauthConfigured) { status = 'simulated'; message = `Outlook test queued for ${to || config.outlook.fromEmail || 'configured recipient'}.`; }
-      await recordExternalNotificationAttempt({ channel, eventType: 'test_message', status, target: to || config[channel]?.defaultChannel || config[channel]?.fromEmail || 'configured destination', message, createdBy: (req as any).user?.id });
+      if (channel === 'gmail' && !config.gmail?.appPasswordConfigured) return res.status(400).json({ error: 'Invalid credentials or connection failed' });
+      if (channel === 'outlook' && !config.outlook?.appPasswordConfigured) return res.status(400).json({ error: 'Invalid credentials or connection failed' });
+      if (channel === 'gmail' && config.gmail?.appPasswordConfigured) { status = 'simulated'; message = `Gmail SMTP test queued for ${to || config.routing?.fallbackEmail || config.gmail.fromEmail || 'configured recipient'}.`; }
+      if (channel === 'outlook' && config.outlook?.appPasswordConfigured) { status = 'simulated'; message = `Outlook SMTP test queued for ${to || config.routing?.fallbackEmail || config.outlook.fromEmail || 'configured recipient'}.`; }
+      await recordExternalNotificationAttempt({ channel, eventType: 'test_message', status, target: to || config.routing?.fallbackEmail || config[channel]?.defaultChannel || config[channel]?.fromEmail || 'configured destination', message, error: status === 'failed' ? message : '', createdBy: (req as any).user?.id });
       res.json({ success: status !== 'failed', status, message });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Failed to send test notification' });
