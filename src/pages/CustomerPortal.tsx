@@ -410,6 +410,47 @@ export default function CustomerPortal() {
         </div>
       )}
 
+        {activePage === 'Feedback' && (
+          <div className="space-y-6">
+            {data?.quarterlyFeedbackDue && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2">
+                <h2 className="font-bold">Quarterly Feedback (Required This Quarter)</h2>
+                <textarea value={ticketFeedback.comments} onChange={(e) => setTicketFeedback({ ...ticketFeedback, comments: e.target.value })} placeholder="Share this quarter’s feedback" className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="number" min={1} max={5} value={ticketFeedback.csat} onChange={(e) => setTicketFeedback({ ...ticketFeedback, csat: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                  <input type="number" min={0} max={10} value={ticketFeedback.nps} onChange={(e) => setTicketFeedback({ ...ticketFeedback, nps: Number(e.target.value) })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white" />
+                </div>
+                <button onClick={submitQuarterlyFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Quarterly Feedback</button>
+              </div>
+            )}
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+              <h2 className="font-bold">General Feedback</h2>
+              <select value={generalFeedback.category} onChange={(e) => setGeneralFeedback({ ...generalFeedback, category: e.target.value })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg"><option>General</option><option>Product</option><option>Support</option><option>Renewal</option></select>
+              <input type="number" min={1} max={5} value={generalFeedback.rating} onChange={(e) => setGeneralFeedback({ ...generalFeedback, rating: Number(e.target.value) })} className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <textarea value={generalFeedback.comments} onChange={(e) => setGeneralFeedback({ ...generalFeedback, comments: e.target.value })} placeholder="Comments" className="w-full px-4 py-2 border border-zinc-200 rounded-lg" />
+              <button onClick={submitGeneralFeedback} className="px-4 py-2 bg-primary text-white rounded-lg">Submit Feedback</button>
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Escalation' && (
+          <div className="bg-white border border-zinc-200 rounded-2xl p-5">
+            <h2 className="font-bold mb-2">Escalation Contacts</h2>
+            <div className="space-y-2">
+              {(data?.escalationContacts || []).map((contact: any, idx: number) => (<div key={idx} className="rounded-lg border border-zinc-200 p-3 text-sm"><p className="font-semibold">{contact.name}</p><p>{contact.role}</p><p>{contact.email}</p><p>{contact.phone}</p></div>))}
+              {(data?.escalationContacts || []).length === 0 && <p className="text-sm text-zinc-500">No escalation contacts configured.</p>}
+            </div>
+          </div>
+        )}
+
+        {activePage === 'Reports' && (
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Current Health</p><p className="text-2xl font-bold">{data?.account?.health || '—'}</p></div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Open Tickets</p><p className="text-2xl font-bold">{openTickets.length}</p></div>
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4"><p className="text-xs text-zinc-500">Renewal Date</p><p className="text-sm font-bold">{data?.account?.renewalDate ? new Date(data.account.renewalDate).toLocaleDateString() : '—'}</p></div>
+          </div>
+        )}
+      </div>
       {showPasswordModal && (
         <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-white border border-zinc-200 rounded-2xl shadow-2xl p-5 space-y-3">
