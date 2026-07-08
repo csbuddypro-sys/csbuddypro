@@ -1,0 +1,23 @@
+{
+  "name": "knowledge-base",
+  "displayName": "Knowledge Base",
+  "version": "0.1.0",
+  "description": "Scaffold for searchable internal/public knowledge base categories, articles, publishing workflow, version history, and role-based visibility.",
+  "enabled": false,
+  "permissions": [
+    "kb_articles:read",
+    "kb_articles:write",
+    "kb_articles:publish",
+    "kb_categories:manage",
+    "kb_visibility:manage"
+  ],
+  "migrations": [],
+  "backend": {
+    "routes": ["/api/kb/articles", "/api/kb/categories", "/api/kb/search"],
+    "services": ["kb-search", "article-versioning", "publishing-workflow"]
+  },
+  "frontend": {
+    "routes": ["/knowledge-base"],
+    "components": ["KnowledgeBaseSearch", "CategorySidebar", "ArticleEditor", "ArticleVersionHistory"]
+  }
+}

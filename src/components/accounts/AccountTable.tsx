@@ -35,8 +35,11 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const normalizeFields = (configData: any[]) => {
-    const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive && f.fieldKey && f.fieldLabel);
-    return visibleFields.length > 0 ? visibleFields : DEFAULT_TABLE_FIELDS;
+    const visibleFields = configData.filter((f: any) => f.showInTable && f.isActive && f.fieldKey && f.fieldLabel && ['accounts', 'core', undefined, null].includes(f.section));
+    const visibleByKey = new Map(visibleFields.map((field: any) => [field.fieldKey, field]));
+    const baseFields = DEFAULT_TABLE_FIELDS.map((field) => visibleByKey.get(field.fieldKey) || field);
+    const customFields = visibleFields.filter((field: any) => field.isCustom && !DEFAULT_TABLE_FIELDS.some((base) => base.fieldKey === field.fieldKey));
+    return [...baseFields, ...customFields];
   };
 
   useEffect(() => {
@@ -104,11 +107,21 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
     }
   };
 
+  const getRoleLabel = (role: string) => {
+    if (role === 'primary') return 'Primary';
+    if (role === 'secondary') return 'Secondary';
+    if (role === 'secondary2') return 'Secondary CSA 2';
+    return role;
+  };
+
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case 'primary':
       case 'Primary': return 'bg-primary/10 text-primary border-primary/20';
+      case 'secondary':
       case 'Secondary': return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'Payroll': return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'Secondary CSA 2':
+      case 'secondary2': return 'bg-purple-100 text-purple-800 border-purple-200';
       default: return 'bg-zinc-100 text-zinc-800 border-zinc-200';
     }
   };
@@ -116,9 +129,13 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
   const renderCellValue = (account: any, field: any) => {
     let value = account[field.fieldKey];
     
-    // If not found in main account object, check customData
+    // If not found in main account object, check customData. API rows may send customData as JSON text.
     if (value === undefined && account.customData) {
-      value = account.customData[field.fieldKey];
+      let parsedCustomData = account.customData;
+      if (typeof parsedCustomData === 'string') {
+        try { parsedCustomData = JSON.parse(parsedCustomData || '{}'); } catch { parsedCustomData = {}; }
+      }
+      value = parsedCustomData?.[field.fieldKey];
     }
     
     if (field.fieldKey === 'name') {
@@ -128,7 +145,7 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
             <span className="font-semibold text-zinc-900">{account.name}</span>
             {account.csmRole && (
               <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border ${getRoleBadge(account.csmRole)}`}>
-                {account.csmRole}
+                {getRoleLabel(account.csmRole)}
               </span>
             )}
           </div>
@@ -176,10 +193,51 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
         <p className="text-xs text-zinc-500 mt-1">Hover rows for quick actions and details.</p>
       </div>
 
-      <div className="overflow-x-auto px-3 pb-3 bg-zinc-50/40">
+      <div className="px-3 pb-3 bg-zinc-50/40">
         {loading || configLoading ? (
           <div className="p-12 text-center text-zinc-500">Loading accounts...</div>
         ) : (
+          <>
+            <div className="space-y-3 py-3 md:hidden">
+              {filteredAccounts.length === 0 ? (
+                <div className="rounded-xl border border-zinc-200 bg-white p-5 text-center">
+                  <p className="text-sm font-semibold text-zinc-800">No accounts found</p>
+                  <p className="mt-1 text-xs text-zinc-500">Try changing filters, clearing search, or adding/importing accounts if you are an admin.</p>
+                </div>
+              ) : filteredAccounts.map((account) => (
+                <article key={account.id} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-base font-semibold text-zinc-900">{account.name}</h3>
+                      <p className="mt-1 text-xs text-zinc-500">ID: {account.id}</p>
+                    </div>
+                    <span className={`shrink-0 rounded-full border px-2 py-1 text-xs font-medium ${getStatusColor(account.status)}`}>{account.status || '—'}</span>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">ARR</dt>
+                      <dd className="mt-1 font-semibold text-zinc-900">{formatMoney(Number(account.arr || 0))}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Health</dt>
+                      <dd className="mt-1 flex items-center gap-2 font-semibold text-zinc-900">{getHealthIcon(account.health ?? 0)} {account.health ?? 0}%</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">CSM</dt>
+                      <dd className="mt-1 text-zinc-700">{account.csmName || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Tier</dt>
+                      <dd className="mt-1 text-zinc-700">{normalizeTier(account.tier)}</dd>
+                    </div>
+                  </dl>
+                  <button type="button" onClick={() => navigate(`/accounts/${account.id}`)} className="mt-4 w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary/90">
+                    View account
+                  </button>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-zinc-800 border-separate border-spacing-y-2">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">
@@ -190,7 +248,18 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
               </tr>
             </thead>
             <tbody>
-              {filteredAccounts.map((account) => (
+              {filteredAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={fieldConfig.length + 1} className="px-6 py-12 text-center">
+                    <div className="mx-auto max-w-md space-y-2">
+                      <p className="text-sm font-semibold text-zinc-800">No accounts found</p>
+                      <p className="text-xs text-zinc-500">
+                        Try changing filters, clearing search, or adding/importing accounts if you are an admin.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredAccounts.map((account) => (
                 <tr key={account.id} className="bg-white hover:bg-zinc-50 transition-colors group shadow-sm rounded-xl">
                   {fieldConfig.map(field => (
                     <td key={field.id} className="px-6 py-4 text-zinc-800">
@@ -244,6 +313,8 @@ export default function AccountTable({ accounts, loading }: { accounts: any[], l
               ))}
             </tbody>
           </table>
+            </div>
+          </>
         )}
       </div>
 
