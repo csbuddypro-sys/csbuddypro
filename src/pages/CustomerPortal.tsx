@@ -258,7 +258,8 @@ export default function CustomerPortal() {
   ].filter(Boolean);
 
   return (
-    <div className="min-h-screen bg-white">
+    <>
+      <div className="min-h-screen bg-white">
       <header className="sticky top-0 z-20 border-b border-zinc-200/80 bg-white/95 backdrop-blur">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2"><button onClick={() => setMobileNavOpen((v) => !v)} className="rounded-lg border border-zinc-200 px-2 py-1 text-sm md:hidden">☰</button><BrandLogo className="h-9 w-auto object-contain" showPowered /><span className="font-semibold text-zinc-700">{BRAND_NAME} Portal</span></div>
@@ -395,7 +396,10 @@ export default function CustomerPortal() {
             </div>
           </div>
         )}
+        <footer className="py-6 text-center text-xs text-zinc-400">Powered by CSBuddyPro</footer>
       </div>
+      </div>
+
       {selectedQbr && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
           <div className="w-full max-w-3xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xl">
@@ -518,7 +522,6 @@ export default function CustomerPortal() {
           </div>
         </div>
       )}
-      <footer className="py-6 text-center text-xs text-zinc-400">Powered by CSBuddyPro</footer>
-    </div>
+    </>
   );
 }
