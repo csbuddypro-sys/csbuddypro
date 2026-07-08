@@ -10,10 +10,13 @@ import {
   Bell,
   ListTodo,
   Activity,
-  X
+  X,
+  ClipboardList,
+  Trophy
 } from 'lucide-react';
 import MetricCard from '../components/dashboard/MetricCard';
 import ChurnChart from '../components/dashboard/ChurnChart';
+import BrandLogo from '../components/BrandLogo';
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
 
 const capabilityModules = [
@@ -71,18 +74,22 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
   const [dashboardCounts, setDashboardCounts] = useState<any>(null);
+  const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const navigate = useNavigate();
 
   const loadStats = async () => {
     try {
-      const [statsRes, dashboardRes] = await Promise.all([
+      const [statsRes, dashboardRes, leaderboardRes] = await Promise.all([
         fetch('/api/stats'),
         fetch('/api/dashboard'),
+        fetch('/api/leaderboard?period=monthly'),
       ]);
       const statsData = await statsRes.json();
       const dashboardData = await dashboardRes.json();
+      const leaderboardData = await leaderboardRes.json().catch(() => []);
       setStats(statsData);
       setDashboardCounts(dashboardData);
+      setLeaderboard(Array.isArray(leaderboardData) ? leaderboardData.slice(0, 3) : []);
     } catch (err) {
       console.error('Error fetching stats:', err);
     } finally {
@@ -123,6 +130,7 @@ export default function Dashboard() {
     <div className="space-y-8 pb-12">
       <div className="flex items-center justify-between">
         <div>
+          <BrandLogo className="mb-3 h-10 w-auto object-contain" showPowered />
           <h1 className="text-3xl font-bold text-zinc-900">CS Overview</h1>
           <p className="text-zinc-500 mt-1">Real-time performance metrics for your accounts</p>
         </div>
@@ -133,6 +141,7 @@ export default function Dashboard() {
     const rows = [
       { Metric: 'Total Accounts',  Value: dashboardCounts.totalAccounts },
       { Metric: 'Active Accounts', Value: dashboardCounts.activeAccounts },
+      { Metric: 'Onboarding Accounts', Value: dashboardCounts.onboardingAccounts },
       { Metric: 'Churned Accounts', Value: dashboardCounts.churnedAccounts },
       { Metric: 'At-Risk Accounts', Value: dashboardCounts.atRiskAccounts },
     ];
@@ -183,6 +192,14 @@ export default function Dashboard() {
           color="rose"
         />
         <MetricCard
+          title="Onboarding Accounts"
+          value={String(dashboardCounts.onboardingAccounts ?? 0)}
+          change="+0%"
+          trend="up"
+          icon={ClipboardList}
+          color="blue"
+        />
+        <MetricCard
   title="Churned Accounts"
   value={String(dashboardCounts.churnedAccounts)}
   change="+0%"
@@ -198,6 +215,24 @@ export default function Dashboard() {
           icon={Bell} 
           color="blue"
         />
+      </div>
+
+      <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-zinc-900 flex items-center gap-2"><Trophy className="w-5 h-5 text-amber-500" /> Top Performers</h2>
+          <button onClick={() => navigate('/leaderboard')} className="text-sm text-primary font-medium hover:underline">View Leaderboard</button>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          {leaderboard.length === 0 && <p className="text-sm text-zinc-500 md:col-span-3">No points earned yet. Complete QBRs to start the leaderboard.</p>}
+          {leaderboard.map((performer, index) => (
+            <div key={performer.id} className="rounded-xl border border-zinc-100 bg-zinc-50 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">#{index + 1}</p>
+              <p className="mt-1 font-bold text-zinc-900">{performer.name}</p>
+              <p className="text-2xl font-black text-primary">{performer.totalPoints ?? performer.points ?? 0} pts</p>
+              <p className="text-xs text-zinc-500">QBR {performer.qbrPoints ?? 0} · Health {performer.healthPoints ?? 0} · Tickets {performer.ticketPoints ?? 0}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -251,7 +286,22 @@ export default function Dashboard() {
   View All
 </button>
         </div>
-        <div className="overflow-x-auto">
+        <div className="space-y-3 p-4 md:hidden">
+          {stats.atRisk.map((row: any, i: number) => (
+            <article key={i} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-base font-semibold text-zinc-900">{row.name}</h3>
+                <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">{row.health}% health</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">ARR</dt><dd className="mt-1 font-semibold text-zinc-900">{row.arr}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Risk reason</dt><dd className="mt-1 text-zinc-700">{row.reason}</dd></div>
+              </dl>
+              <button type="button" onClick={() => navigate('/accounts?filter=at-risk')} className="mt-4 w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary/90">View account list</button>
+            </article>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left">
             <thead>
               <tr className="bg-zinc-50 text-zinc-500 text-xs uppercase tracking-wider">

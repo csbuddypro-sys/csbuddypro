@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
 import Papa from 'papaparse';
 
 type Ticket = {
@@ -30,11 +30,12 @@ type Comment = {
 const STATUS_OPTIONS = ['To Do', 'In Progress', 'On Hold', 'Completed', 'Need More Information'];
 const WORK_TYPES = ['issue', 'task', 'feature_request'];
 const PRIORITIES = ['Low', 'Medium', 'High'];
+const MAX_TICKET_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export default function Tickets() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([]);
-  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string }>>([]);
+  const [portalUsers, setPortalUsers] = useState<Array<{ id: string; accountId: string; name: string; email?: string; source?: string }>>([]);
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([]);
   const [filters, setFilters] = useState({ search: '', status: 'all', accountId: 'all', ticketType: 'all' });
   const [error, setError] = useState('');
@@ -100,6 +101,31 @@ export default function Tickets() {
     () => portalUsers.filter((p) => p.accountId === createForm.accountId),
     [portalUsers, createForm.accountId]
   );
+
+  const readAttachmentFile = (event: ChangeEvent<HTMLInputElement>, onLoad: (url: string) => void) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_TICKET_UPLOAD_BYTES) {
+      event.target.value = '';
+      setError('File size too large. Please use the Attachment URL field for files above 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => setError('Upload failed. Please retry or use the Attachment URL field.');
+    reader.onload = () => {
+      onLoad(String(reader.result || ''));
+      setError('');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateAttachmentFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readAttachmentFile(event, (url) => setCreateForm((current) => ({ ...current, attachmentUrl: url })));
+  };
+
+  const handleSelectedAttachmentFile = (event: ChangeEvent<HTMLInputElement>) => {
+    readAttachmentFile(event, (url) => setSelected((current) => current ? { ...current, attachmentUrl: url } : current));
+  };
 
   const createTicket = async (e: FormEvent) => {
     e.preventDefault();
@@ -204,6 +230,29 @@ export default function Tickets() {
       </div>
 
       <div className="bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden">
+        <div className="space-y-3 p-3 md:hidden">
+          {loading && <div className="rounded-xl border border-zinc-200 p-4 text-sm text-zinc-500">Loading tickets…</div>}
+          {!loading && tickets.length === 0 && <div className="rounded-xl border border-zinc-200 p-4 text-sm text-zinc-500">No tickets found.</div>}
+          {!loading && tickets.map((t) => (
+            <article key={t.id} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-mono text-zinc-500">{t.id.slice(0, 8)}</p>
+                  <h3 className="mt-1 line-clamp-2 text-base font-semibold text-zinc-900">{t.title}</h3>
+                </div>
+                <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700">{t.status}</span>
+              </div>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Customer</dt><dd className="mt-1 text-zinc-800">{t.accountName}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Priority</dt><dd className="mt-1 text-zinc-800">{t.priority}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Work Type</dt><dd className="mt-1 capitalize text-zinc-800">{t.ticketType.replace('_', ' ')}</dd></div>
+                <div><dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">Updated</dt><dd className="mt-1 text-zinc-800">{new Date(t.updatedAt).toLocaleDateString()}</dd></div>
+              </dl>
+              <button type="button" onClick={() => setSelected(t)} className="mt-4 w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary/90">Open ticket</button>
+            </article>
+          ))}
+        </div>
+        <div className="hidden md:block">
         <table className="w-full text-sm">
           <thead className="bg-zinc-50 text-zinc-600">
             <tr>
@@ -226,6 +275,7 @@ export default function Tickets() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       {(showCreate || selected) && (
@@ -241,7 +291,7 @@ export default function Tickets() {
                     <option value="">Customer</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                   <select id="create-ticket-requester" required value={createForm.portalUserId} onChange={(e) => setCreateForm({ ...createForm, portalUserId: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
-                    <option value="">Customer Requester</option>{visiblePortalUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    <option value="">{createForm.accountId ? 'Customer Contact' : 'Select customer first'}</option>{visiblePortalUsers.map((u) => <option key={`${u.source || 'portal'}-${u.id}`} value={u.id}>{u.name}{u.email ? ` (${u.email})` : ''}</option>)}
                   </select>
                   <select id="create-ticket-type" value={createForm.ticketType} onChange={(e) => setCreateForm({ ...createForm, ticketType: e.target.value })} className="px-3 py-2 border border-zinc-200 rounded-lg">
                     {WORK_TYPES.map((w) => <option key={w} value={w}>{w}</option>)}
@@ -254,7 +304,14 @@ export default function Tickets() {
                   </select>
                   <input id="create-ticket-tags" value={createForm.tags} onChange={(e) => setCreateForm({ ...createForm, tags: e.target.value })} placeholder="Tags (comma separated)" className="px-3 py-2 border border-zinc-200 rounded-lg" />
                 </div>
-                <input id="create-ticket-attachment" value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                <div className="space-y-2">
+                  <input id="create-ticket-attachment" value={createForm.attachmentUrl} onChange={(e) => setCreateForm({ ...createForm, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                    Upload File (optional, max 5MB)
+                    <input type="file" onChange={handleCreateAttachmentFile} className="mt-2 block w-full text-xs" />
+                    <span className="mt-1 block text-zinc-500">Use Attachment URL for files above 5MB.</span>
+                  </label>
+                </div>
                 <button id="create-ticket-submit" className="px-4 py-2 rounded-lg bg-primary text-white">Create Ticket</button>
               </form>
             )}
@@ -265,7 +322,14 @@ export default function Tickets() {
                   <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-brand-ink">Ticket Details</h2><button onClick={() => setSelected(null)}>✕</button></div>
                   <input value={selected.title} onChange={(e) => setSelected({ ...selected, title: e.target.value })} className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
                   <textarea value={selected.description || ''} onChange={(e) => setSelected({ ...selected, description: e.target.value })} className="w-full min-h-40 px-3 py-2 border border-zinc-200 rounded-lg" />
-                  <input value={selected.attachmentUrl || ''} onChange={(e) => setSelected({ ...selected, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                  <div className="space-y-2">
+                    <input value={selected.attachmentUrl || ''} onChange={(e) => setSelected({ ...selected, attachmentUrl: e.target.value })} placeholder="Attachment URL" className="w-full px-3 py-2 border border-zinc-200 rounded-lg" />
+                    <label className="block rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                      Upload File (optional, max 5MB)
+                      <input type="file" onChange={handleSelectedAttachmentFile} className="mt-2 block w-full text-xs" />
+                      <span className="mt-1 block text-zinc-500">Use Attachment URL for files above 5MB.</span>
+                    </label>
+                  </div>
                   <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-3">
                     <h3 className="font-semibold text-zinc-800">Comments</h3>
                     <form onSubmit={addComment} className="space-y-2">
