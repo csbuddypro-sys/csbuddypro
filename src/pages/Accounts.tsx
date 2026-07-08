@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { FormEvent, ChangeEvent } from 'react';
-import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown } from 'lucide-react';
+import { Plus, Download, X, Upload, FileText, AlertCircle, CheckCircle2, Search, SlidersHorizontal, ArrowUpDown, Archive } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Papa from 'papaparse';
 import AccountTable from '../components/accounts/AccountTable';
 import { exportToCSV } from '../lib/csv';
 import { useAuth } from '../auth';
+import { DEFAULT_STATUS_FRAMEWORK } from '../platform/statusFramework';
 
 export default function Accounts() {
   const { user } = useAuth();
@@ -22,17 +24,27 @@ export default function Accounts() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterPreset, setFilterPreset] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('live');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [csmFilter, setCsmFilter] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
   const [renewalFrom, setRenewalFrom] = useState('');
   const [renewalTo, setRenewalTo] = useState('');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'arr' | 'health'>('updatedAt');
+  const [statusFramework, setStatusFramework] = useState(DEFAULT_STATUS_FRAMEWORK);
+  const [masterValues, setMasterValues] = useState<any[]>([]);
+  const [profileData, setProfileData] = useState({
+    industry: '',
+    customerSegment: '',
+    region: '',
+    customerType: '',
+    product: '',
+  });
   const [formData, setFormData] = useState({
     name: '',
     tier: 'gold',
     status: 'live',
-    onboardingStage: 'kickoff pending',
+    onboardingStage: 'not started',
     riskStatus: 'healthy',
     expansionStatus: 'no opportunity',
     expansionType: '',
@@ -57,10 +69,22 @@ export default function Accounts() {
 
   const fetchAccounts = () => {
     setLoading(true);
-    fetch('/api/accounts?status=live')
-      .then(res => res.json())
+    fetch('/api/accounts')
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Unable to fetch accounts');
+        }
+        return data;
+      })
       .then(data => {
-        if (Array.isArray(data)) setAccountsData(data);
+        if (Array.isArray(data)) {
+          setAccountsData(data);
+          setError('');
+        } else {
+          setAccountsData([]);
+          setError('Unexpected accounts response from server.');
+        }
         setLoading(false);
       })
       .catch(err => {
@@ -80,6 +104,33 @@ export default function Accounts() {
         })
         .catch(err => console.error('Error fetching CSMs:', err));
     }
+    fetch('/api/status-framework')
+      .then(res => res.json())
+      .then(data => {
+        if (data?.lifecycleStages && data?.healthStatuses && data?.onboardingStatuses) {
+          const uniqueOptions = (options: any[]) => {
+            const seen = new Set<string>();
+            return options.filter((option) => {
+              const key = String(option.value || option.label || '').trim().toLowerCase();
+              if (!key || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          };
+          setStatusFramework({
+            ...data,
+            lifecycleStages: uniqueOptions(data.lifecycleStages || []),
+            healthStatuses: uniqueOptions(data.healthStatuses || []),
+            onboardingStatuses: uniqueOptions(data.onboardingStatuses || []),
+            renewalStatuses: uniqueOptions(data.renewalStatuses || []),
+          });
+        }
+      })
+      .catch(err => console.error('Error fetching status framework:', err));
+    fetch('/api/master-data/values?active=true')
+      .then(res => res.json())
+      .then(data => { if (Array.isArray(data)) setMasterValues(data); })
+      .catch(err => console.error('Error fetching master data:', err));
   }, [user, refreshKey]);
 
   useEffect(() => {
@@ -89,7 +140,8 @@ export default function Accounts() {
 
   useEffect(() => {
     if (filterPreset === 'all') {
-      setStatusFilter('live');
+      setStatusFilter('all');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('all');
       setRenewalFrom('');
@@ -98,6 +150,7 @@ export default function Accounts() {
     }
     if (filterPreset === 'at-risk') {
       setStatusFilter('live');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('low');
       return;
@@ -105,11 +158,13 @@ export default function Accounts() {
     if (filterPreset === 'gold') {
       setTierFilter('gold');
       setStatusFilter('live');
+      setCsmFilter('all');
       setHealthFilter('all');
       return;
     }
     if (filterPreset === 'renewing-90') {
       setStatusFilter('all');
+      setCsmFilter('all');
       setTierFilter('all');
       setHealthFilter('all');
       const now = new Date();
@@ -119,6 +174,10 @@ export default function Accounts() {
     }
   }, [filterPreset]);
 
+  const masterOptionsFor = (typeKey: string, parentName?: string) => masterValues
+    .filter((value) => value.dropdownTypeKey === typeKey && (!parentName || value.parentName === parentName))
+    .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
+
   const filteredAccounts = useMemo(() => {
     const fromTs = renewalFrom ? new Date(renewalFrom).getTime() : null;
     const toTs = renewalTo ? new Date(renewalTo).getTime() : null;
@@ -126,6 +185,7 @@ export default function Accounts() {
       const text = `${a.name || ''} ${a.location || ''} ${a.modulesPurchased || ''} ${a.notes || ''}`.toLowerCase();
       if (debouncedSearch && !text.includes(debouncedSearch)) return false;
       if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      if (csmFilter !== 'all' && a.csmId !== csmFilter) return false;
       if (tierFilter !== 'all' && a.tier !== tierFilter) return false;
       if (healthFilter !== 'all') {
         const h = Number(a.health || 0);
@@ -146,7 +206,7 @@ export default function Accounts() {
       if (sortBy === 'health') return Number(y.health || 0) - Number(x.health || 0);
       return new Date(y.updatedAt || y.createdAt || 0).getTime() - new Date(x.updatedAt || x.createdAt || 0).getTime();
     });
-  }, [accountsData, debouncedSearch, statusFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
+  }, [accountsData, debouncedSearch, statusFilter, csmFilter, tierFilter, healthFilter, renewalFrom, renewalTo, sortBy]);
 
   const handleExport = () => {
     const allKeys = Array.from(new Set(accountsData.flatMap((acc) => Object.keys(acc || {})))) as string[];
@@ -180,6 +240,15 @@ export default function Accounts() {
       skipEmptyLines: true,
       complete: async (results) => {
         try {
+          if (results.errors?.length || (results.data as any[]).some((row) => Array.isArray(row.__parsed_extra) && row.__parsed_extra.length > 0)) {
+            setImportResults({
+              created: 0,
+              updated: 0,
+              errors: ['CSV structure mismatch. Please use the latest template.'],
+              failedRows: results.data,
+            });
+            return;
+          }
           const res = await fetch('/api/accounts/bulk-upload', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -238,7 +307,7 @@ export default function Accounts() {
       const res = await fetch('/api/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, customData: JSON.stringify(profileData) }),
       });
       if (res.ok) {
         setShowAddAccount(false);
@@ -246,7 +315,7 @@ export default function Accounts() {
           name: '',
           tier: 'gold',
           status: 'live',
-          onboardingStage: 'kickoff pending',
+          onboardingStage: 'not started',
           riskStatus: 'healthy',
           expansionStatus: 'no opportunity',
           expansionType: '',
@@ -267,6 +336,13 @@ export default function Accounts() {
           modulesNotAdoptedReason: '',
           notes: '',
           csmId: '',
+        });
+        setProfileData({
+          industry: '',
+          customerSegment: '',
+          region: '',
+          customerType: '',
+          product: '',
         });
         setRefreshKey(prev => prev + 1);
         setError('');
@@ -293,26 +369,39 @@ export default function Accounts() {
       </div>
 
       <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm p-4 md:p-5">
-        <div className="flex flex-col xl:flex-row gap-3 xl:items-center">
-          <div className="relative flex-1">
+        <div className="space-y-4">
+          <div className="relative w-full">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search account name, location, modules, notes..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
+              className="w-full pl-10 pr-4 py-3 rounded-xl border border-zinc-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
             />
           </div>
           <div className="flex flex-wrap gap-3">
             <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
               <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
               <select value={filterPreset} onChange={(e) => setFilterPreset(e.target.value)} className="bg-transparent text-sm text-zinc-700 outline-none">
+                <option value="custom">Filter: Custom</option>
                 <option value="all">Filter: All Accounts</option>
                 <option value="at-risk">Filter: At Risk</option>
                 <option value="renewing-90">Filter: Renewing in 90 days</option>
                 <option value="gold">Filter: Gold Tier</option>
               </select>
             </label>
+            <select value={statusFilter} onChange={(e) => { setFilterPreset('custom'); setStatusFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">Status: All</option>
+              {statusFramework.lifecycleStages.map((option) => <option key={option.value} value={option.value}>Status: {option.label}</option>)}
+            </select>
+            <select value={csmFilter} onChange={(e) => { setFilterPreset('custom'); setCsmFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">CSM: All</option>
+              {csms.map((csm) => <option key={csm.id} value={csm.id}>CSM: {csm.name}</option>)}
+            </select>
+            <select value={tierFilter} onChange={(e) => { setFilterPreset('custom'); setTierFilter(e.target.value); }} className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm text-zinc-700 outline-none">
+              <option value="all">Tier: All</option>
+              {['bronze', 'silver', 'gold', 'platinum'].map((tier) => <option key={tier} value={tier}>Tier: {tier.charAt(0).toUpperCase() + tier.slice(1)}</option>)}
+            </select>
             <label className="flex items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2.5 bg-white">
               <ArrowUpDown className="w-4 h-4 text-zinc-500" />
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="bg-transparent text-sm text-zinc-700 outline-none">
@@ -322,7 +411,7 @@ export default function Accounts() {
               </select>
             </label>
           </div>
-          <div className="flex gap-2 xl:ml-auto">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={handleExport}
               className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
@@ -330,6 +419,13 @@ export default function Accounts() {
               <Download className="w-4 h-4" />
               Export
             </button>
+            <Link
+              to="/accounts/archived"
+              className="flex items-center gap-2 px-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-sm font-medium hover:bg-zinc-50 transition-colors"
+            >
+              <Archive className="w-4 h-4" />
+              Archived
+            </Link>
           {user?.role === 'admin' && (
             <>
               <button
@@ -491,6 +587,7 @@ export default function Accounts() {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-8 grid grid-cols-2 gap-6">
+              {error && <div className="col-span-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
               <div className="space-y-1 col-span-2">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Account Name *</label>
                 <input
@@ -516,34 +613,31 @@ export default function Accounts() {
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Status</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Lifecycle Stage</label>
                 <select
                   value={formData.status}
                   onChange={e => setFormData({ ...formData, status: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all"
                 >
-                  <option value="onboarding">onboarding</option>
-                  <option value="live">live</option>
-                  <option value="churned">churned</option>
-                  <option value="closed">closed</option>
+                  {statusFramework.lifecycleStages.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Onboarding Stage</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Onboarding Status</label>
                 <select value={formData.onboardingStage} onChange={e => setFormData({ ...formData, onboardingStage: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
-                  <option value="kickoff pending">kickoff pending</option>
-                  <option value="kickoff completed">kickoff completed</option>
-                  <option value="onboarding in progress">onboarding in progress</option>
-                  <option value="phase 1 live">phase 1 live</option>
-                  <option value="phase 2 live">phase 2 live</option>
+                  {statusFramework.onboardingStatuses.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Risk Status</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Health Status</label>
                 <select value={formData.riskStatus} onChange={e => setFormData({ ...formData, riskStatus: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/5 transition-all">
-                  <option value="healthy">healthy</option>
-                  <option value="at risk">at risk</option>
-                  <option value="critical">critical</option>
+                  {statusFramework.healthStatuses.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
@@ -612,6 +706,41 @@ export default function Accounts() {
                   onChange={e => setFormData({ ...formData, location: e.target.value })}
                   className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Industry</label>
+                <select value={profileData.industry} onChange={e => setProfileData({ ...profileData, industry: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select industry</option>
+                  {masterOptionsFor('account.industry').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Segment</label>
+                <select value={profileData.customerSegment} onChange={e => setProfileData({ ...profileData, customerSegment: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select segment</option>
+                  {masterOptionsFor('account.customer_segment').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Region</label>
+                <select value={profileData.region} onChange={e => setProfileData({ ...profileData, region: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select region</option>
+                  {masterOptionsFor('account.region').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Customer Type</label>
+                <select value={profileData.customerType} onChange={e => setProfileData({ ...profileData, customerType: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select type</option>
+                  {masterOptionsFor('account.customer_type').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1 col-span-2">
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Product</label>
+                <select value={profileData.product} onChange={e => setProfileData({ ...profileData, product: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl">
+                  <option value="">Select product</option>
+                  {masterOptionsFor('account.product').map(option => <option key={option.id} value={option.name}>{option.name}</option>)}
+                </select>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Billing Cycle</label>

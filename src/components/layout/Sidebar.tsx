@@ -6,7 +6,6 @@ import {
   Users,
   ClipboardList,
   Target,
-  Trophy,
   Settings,
   LogOut,
   Lock,
@@ -24,41 +23,73 @@ import {
   Ticket,
   BrainCircuit,
   Bot,
-  DatabaseZap
+  DatabaseZap,
+  KeyRound,
+  PlugZap,
+  Database,
+  Trophy,
+  Bell,
+  X
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import BrandLogo from '../BrandLogo';
 
-const navItems = [
-  { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
-  { icon: Briefcase, label: 'Accounts', path: '/accounts' },
-  { icon: Contact, label: 'Contacts', path: '/contacts' },
-  { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
-  { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
-  { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
-  { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
-  { icon: Users, label: 'Knowledge Base', path: '/knowledge-base' },
-  { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
-  { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
-  { icon: TrendingDown, label: 'Churn Records', path: '/churn' },
-  { icon: Target, label: 'Goals', path: '/goals' },
-  { icon: Trophy, label: 'Leaderboard', path: '/leaderboard' },
-  { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
-  { icon: Ticket, label: 'Tickets', path: '/tickets' },
-  { icon: BrainCircuit, label: 'AI Predictions', path: '/insights/ai-prioritization' },
-  { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
+const navigationSections = [
+  {
+    title: 'Customer Success',
+    items: [
+      { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
+      { icon: Briefcase, label: 'Accounts', path: '/accounts' },
+      { icon: Contact, label: 'Contacts', path: '/contacts' },
+      { icon: ClipboardList, label: 'Onboarding', path: '/onboarding' },
+      { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
+      { icon: PieChart, label: 'QBR Tracker', path: '/qbr' },
+      { icon: TrendingDown, label: 'Churn Records', path: '/churn' },
+      { icon: Target, label: 'Goals', path: '/goals' },
+      { icon: CheckSquare, label: 'Tasks', path: '/tasks' },
+      { icon: Ticket, label: 'Tickets', path: '/tickets' },
+    ],
+  },
+  {
+    title: 'Knowledge',
+    items: [
+      { icon: Users, label: 'Knowledge Base', path: '/knowledge-base' },
+    ],
+  },
+  {
+    title: 'Automation',
+    items: [
+      { icon: Workflow, label: 'Playbook Setup', path: '/settings/playbooks' },
+      { icon: BrainCircuit, label: 'AI Insights', path: '/insights/ai-prioritization' },
+      { icon: DatabaseZap, label: 'Form Submissions', path: '/forms/submissions' },
+      { icon: FilePlus2, label: 'Sales Handoff Form', path: '/forms/sales-handoff' },
+      { icon: UsersRound, label: 'Persona Setup', path: '/settings/personas' },
+    ],
+  },
 ];
 
 const adminItems = [
   { icon: Settings, label: 'Admin Panel', path: '/admin/dashboard' },
   { icon: Users, label: 'User Management', path: '/admin/users' },
-  { icon: Activity, label: 'Health Config', path: '/admin/health-config' },
-  { icon: Settings, label: 'Field Config', path: '/admin/field-config' },
-  { icon: Users, label: 'Portal Setup', path: '/admin/portal' },
-  { icon: Bot, label: 'AI Config', path: '/admin/ai-config' },
+  { icon: Briefcase, label: 'Archived Accounts', path: '/admin/accounts/archived' },
+  { icon: Lock, label: 'Roles & Permissions', path: '/admin/dashboard#roles-permissions' },
+  { icon: Activity, label: 'Health Score Configuration', path: '/admin/health-config' },
+  { icon: Workflow, label: 'Workflow Configuration', path: '/settings/playbooks' },
+  { icon: Database, label: 'Data Configuration', path: '/admin/data-configuration' },
+  { icon: Users, label: 'Customer Portal Configuration', path: '/admin/portal' },
+  { icon: Settings, label: 'Branding', path: '/admin/branding' },
+  { icon: Bot, label: 'AI Settings', path: '/admin/ai-config' },
+  { icon: KeyRound, label: 'Integrations & API', path: '/admin/api-management' },
+  { icon: Bell, label: 'Integrations & Notifications', path: '/admin/integrations' },
+  { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];
 
-export default function Sidebar() {
+type SidebarProps = {
+  isOpen?: boolean;
+  onClose?: () => void;
+};
+
+export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -77,34 +108,49 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-72 bg-white border-r border-zinc-200 flex flex-col h-screen sticky top-0 shadow-sm">
+    <aside
+      className={cn(
+        "fixed inset-y-0 left-0 z-40 flex h-screen w-72 flex-col border-r border-zinc-200 bg-white shadow-xl transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-sm",
+        isOpen ? "translate-x-0" : "-translate-x-full"
+      )}
+    >
       <div className="px-5 py-5 border-b border-zinc-100 bg-gradient-to-b from-zinc-50 to-white">
+        <div className="mb-3 flex justify-end lg:hidden">
+          <button onClick={onClose} aria-label="Close navigation" className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
         <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark />
+          <BrandLogo className="h-10 w-10 rounded-md object-cover ring-1 ring-zinc-200" showWordmark showPowered />
         </div>
       </div>
 
       <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-        <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 px-2">
-          Main Menu
-        </div>
-        {navItems.map((item) => (
-          <Link
-            key={item.path}
-            to={item.path}
-            className={cn(
-              "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-              location.pathname === item.path
-                ? "bg-primary/10 text-primary"
-                : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-            )}
-          >
-            <item.icon className="w-5 h-5" />
-            {item.label}
-            {location.pathname === item.path && (
-              <ChevronRight className="w-4 h-4 ml-auto" />
-            )}
-          </Link>
+        {navigationSections.map((section) => (
+          <div key={section.title} className="space-y-1">
+            <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 px-2">
+              {section.title}
+            </div>
+            {section.items.map((item) => (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={onClose}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                  location.pathname === item.path
+                    ? "bg-primary/10 text-primary"
+                    : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                )}
+              >
+                <item.icon className="w-5 h-5" />
+                {item.label}
+                {location.pathname === item.path && (
+                  <ChevronRight className="w-4 h-4 ml-auto" />
+                )}
+              </Link>
+            ))}
+          </div>
         ))}
 
         {user?.role === 'admin' && (
@@ -116,6 +162,7 @@ export default function Sidebar() {
               <Link
                 key={item.path}
                 to={item.path}
+                onClick={onClose}
                 className={cn(
                   "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
                   location.pathname === item.path
@@ -150,7 +197,7 @@ export default function Sidebar() {
           </div>
         </div>
 <button
-  onClick={() => navigate('/change-password')}
+  onClick={() => { onClose?.(); navigate('/change-password'); }}
   className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <Lock className="w-4 h-4" />
@@ -158,7 +205,7 @@ export default function Sidebar() {
 </button>
 
 <button
-  onClick={handleLogout}
+  onClick={() => { onClose?.(); handleLogout(); }}
   className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors"
 >
   <LogOut className="w-4 h-4" />
