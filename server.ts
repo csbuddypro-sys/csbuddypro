@@ -13,7 +13,7 @@ import { users, healthConfig, accounts, qbr, accountAssignments,
 import { eq, desc, and, gte, or, inArray, ilike, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { createHash, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { recalculateHealthScores } from "./src/services/healthService";
 import { DEFAULT_STATUS_FRAMEWORK, statusValues, toStatusOptions } from "./src/platform/statusFramework";
 import { MASTER_DATA_TYPES, MASTER_DATA_VALUES } from "./src/platform/masterData";
@@ -1810,9 +1810,53 @@ async function startServer() {
 
 
   const DEFAULT_INTEGRATIONS_CONFIG = {
-    slack: { enabled: false, workspaceName: '', defaultChannel: '', botTokenConfigured: false },
+    slack: { enabled: false, workspaceName: '', defaultChannel: '', botTokenConfigured: false, webhookUrlConfigured: false },
     gmail: { enabled: false, fromEmail: '', oauthConfigured: false },
-    outlook: { enabled: false },
+    outlook: { enabled: false, fromEmail: '', oauthConfigured: false, calendarEnabled: false },
+    notifications: { qbrDue: true, renewalDue: true, ticketCreated: true, ticketEscalation: true, healthScoreDrop: true, customerFeedback: true },
+    routing: { primaryCsm: true, secondaryCsa: true, manager: false },
+  };
+
+  const encryptSecret = (value: string) => {
+    if (!value) return '';
+    const iv = randomBytes(12);
+    const key = createHash('sha256').update(JWT_SECRET).digest();
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    return `${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${encrypted.toString('hex')}`;
+  };
+
+  const decryptSecret = (value?: string) => {
+    if (!value) return '';
+    try {
+      const [ivHex, tagHex, encryptedHex] = value.split(':');
+      const key = createHash('sha256').update(JWT_SECRET).digest();
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+      decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+      return Buffer.concat([decipher.update(Buffer.from(encryptedHex, 'hex')), decipher.final()]).toString('utf8');
+    } catch {
+      return '';
+    }
+  };
+
+  const mergeIntegrationsConfig = (data: any = {}) => ({
+    ...DEFAULT_INTEGRATIONS_CONFIG,
+    ...data,
+    slack: { ...DEFAULT_INTEGRATIONS_CONFIG.slack, ...(data.slack || {}) },
+    gmail: { ...DEFAULT_INTEGRATIONS_CONFIG.gmail, ...(data.gmail || {}) },
+    outlook: { ...DEFAULT_INTEGRATIONS_CONFIG.outlook, ...(data.outlook || {}) },
+    notifications: { ...DEFAULT_INTEGRATIONS_CONFIG.notifications, ...(data.notifications || {}) },
+    routing: { ...DEFAULT_INTEGRATIONS_CONFIG.routing, ...(data.routing || {}) },
+  });
+
+  const sanitizeIntegrationsConfig = (data: any = {}) => {
+    const merged = mergeIntegrationsConfig(data);
+    return {
+      ...merged,
+      slack: { ...merged.slack, webhookUrlEncrypted: undefined, webhookUrl: undefined, webhookUrlConfigured: Boolean(merged.slack.webhookUrlConfigured || merged.slack.webhookUrlEncrypted), botTokenConfigured: Boolean(merged.slack.botTokenConfigured || merged.slack.webhookUrlConfigured || merged.slack.webhookUrlEncrypted) },
+      gmail: { ...merged.gmail, accessTokenEncrypted: undefined, refreshTokenEncrypted: undefined, accessToken: undefined, refreshToken: undefined, oauthConfigured: Boolean(merged.gmail.oauthConfigured || merged.gmail.accessTokenEncrypted || merged.gmail.refreshTokenEncrypted) },
+      outlook: { ...merged.outlook, accessTokenEncrypted: undefined, refreshTokenEncrypted: undefined, accessToken: undefined, refreshToken: undefined, oauthConfigured: Boolean(merged.outlook.oauthConfigured || merged.outlook.accessTokenEncrypted || merged.outlook.refreshTokenEncrypted) },
+    };
   };
 
   const readJsonFieldConfig = async (fieldKey: string, section: string, fallback: any) => {
@@ -1849,7 +1893,7 @@ async function startServer() {
     emailEnabled: true,
   });
 
-  const loadIntegrationsConfig = async () => readJsonFieldConfig('integrations_hub_config', 'platform_config', DEFAULT_INTEGRATIONS_CONFIG);
+  const loadIntegrationsConfig = async () => mergeIntegrationsConfig(await readJsonFieldConfig('integrations_hub_config', 'platform_config', DEFAULT_INTEGRATIONS_CONFIG));
 
   const getAccountNotificationRecipients = async (accountId: string) => {
     const rows = await db.select({
@@ -1886,7 +1930,24 @@ async function startServer() {
     const [account] = await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
     if (!account) throw new Error('Account not found');
     const integrations = await loadIntegrationsConfig();
-    const recipients = await getAccountNotificationRecipients(accountId);
+    const eventToggleKey: Record<string, string> = {
+      qbr_due: 'qbrDue',
+      renewal_due: 'renewalDue',
+      ticket_created: 'ticketCreated',
+      ticket_escalated: 'ticketEscalation',
+      health_score_drop: 'healthScoreDrop',
+      customer_feedback_submitted: 'customerFeedback',
+    };
+    const toggleKey = eventToggleKey[eventType];
+    if (toggleKey && integrations.notifications?.[toggleKey] === false) {
+      return { account, recipients: [], deliveries: [], skipped: true };
+    }
+    const routeAllows = (roleType: string) => {
+      if (roleType === 'primary') return integrations.routing?.primaryCsm !== false;
+      if (roleType === 'secondary' || roleType === 'secondary2') return integrations.routing?.secondaryCsa !== false;
+      return false;
+    };
+    const recipients = (await getAccountNotificationRecipients(accountId)).filter((recipient: any) => routeAllows(recipient.roleType));
     const deliveries: any[] = [];
     for (const recipient of recipients) {
       const preferences = await loadNotificationPreferences(recipient.userId);
@@ -1907,32 +1968,98 @@ async function startServer() {
   };
 
   app.get('/api/admin/integrations', authenticate, isAdmin, async (_req, res) => {
-    try { res.json(await loadIntegrationsConfig()); } catch { res.status(500).json({ error: 'Failed to load integrations' }); }
+    try { res.json(sanitizeIntegrationsConfig(await loadIntegrationsConfig())); } catch { res.status(500).json({ error: 'Failed to load integrations' }); }
   });
 
   app.put('/api/admin/integrations', authenticate, isAdmin, async (req, res) => {
     try {
       const body = req.body || {};
-      const payload = {
+      const existing = await loadIntegrationsConfig();
+      const payload = mergeIntegrationsConfig({
         slack: {
           enabled: Boolean(body.slack?.enabled),
           workspaceName: String(body.slack?.workspaceName || '').trim(),
           defaultChannel: String(body.slack?.defaultChannel || '').trim(),
-          botTokenConfigured: Boolean(body.slack?.botTokenConfigured),
+          webhookUrlEncrypted: body.slack?.webhookUrl ? encryptSecret(String(body.slack.webhookUrl).trim()) : existing.slack?.webhookUrlEncrypted,
+          webhookUrlConfigured: Boolean(body.slack?.webhookUrl || existing.slack?.webhookUrlEncrypted || body.slack?.webhookUrlConfigured),
+          botTokenConfigured: Boolean(body.slack?.webhookUrl || existing.slack?.webhookUrlEncrypted || body.slack?.botTokenConfigured),
         },
         gmail: {
           enabled: Boolean(body.gmail?.enabled),
           fromEmail: String(body.gmail?.fromEmail || '').trim(),
-          oauthConfigured: Boolean(body.gmail?.oauthConfigured),
+          accessTokenEncrypted: body.gmail?.accessToken ? encryptSecret(String(body.gmail.accessToken).trim()) : existing.gmail?.accessTokenEncrypted,
+          refreshTokenEncrypted: body.gmail?.refreshToken ? encryptSecret(String(body.gmail.refreshToken).trim()) : existing.gmail?.refreshTokenEncrypted,
+          oauthConfigured: Boolean(body.gmail?.accessToken || body.gmail?.refreshToken || existing.gmail?.accessTokenEncrypted || existing.gmail?.refreshTokenEncrypted || body.gmail?.oauthConfigured),
         },
-        outlook: { enabled: Boolean(body.outlook?.enabled) },
+        outlook: {
+          enabled: Boolean(body.outlook?.enabled),
+          fromEmail: String(body.outlook?.fromEmail || '').trim(),
+          accessTokenEncrypted: body.outlook?.accessToken ? encryptSecret(String(body.outlook.accessToken).trim()) : existing.outlook?.accessTokenEncrypted,
+          refreshTokenEncrypted: body.outlook?.refreshToken ? encryptSecret(String(body.outlook.refreshToken).trim()) : existing.outlook?.refreshTokenEncrypted,
+          oauthConfigured: Boolean(body.outlook?.accessToken || body.outlook?.refreshToken || existing.outlook?.accessTokenEncrypted || existing.outlook?.refreshTokenEncrypted || body.outlook?.oauthConfigured),
+          calendarEnabled: Boolean(body.outlook?.calendarEnabled),
+        },
+        notifications: {
+          qbrDue: body.notifications?.qbrDue !== false,
+          renewalDue: body.notifications?.renewalDue !== false,
+          ticketCreated: body.notifications?.ticketCreated !== false,
+          ticketEscalation: body.notifications?.ticketEscalation !== false,
+          healthScoreDrop: body.notifications?.healthScoreDrop !== false,
+          customerFeedback: body.notifications?.customerFeedback !== false,
+        },
+        routing: {
+          primaryCsm: body.routing?.primaryCsm !== false,
+          secondaryCsa: body.routing?.secondaryCsa !== false,
+          manager: Boolean(body.routing?.manager),
+        },
         updatedAt: new Date().toISOString(),
-      };
+      });
       await upsertJsonFieldConfig({ fieldKey: 'integrations_hub_config', fieldLabel: 'Integrations Hub Configuration', section: 'platform_config', payload, createdBy: (req as any).user?.id });
-      res.json(payload);
+      res.json(sanitizeIntegrationsConfig(payload));
     } catch (err) {
       console.error('Error saving integrations:', err);
       res.status(500).json({ error: 'Failed to save integrations' });
+    }
+  });
+
+
+
+  app.get('/api/admin/integrations/logs', authenticate, isAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select().from(fieldConfig).where(eq(fieldConfig.section, 'integration_notifications')).orderBy(desc(fieldConfig.updatedAt)).limit(50);
+      res.json(rows.map((row: any) => {
+        try { return { id: row.id, ...JSON.parse(row.dropdownOptions || '{}') }; } catch { return { id: row.id, channel: row.fieldLabel, createdAt: row.updatedAt }; }
+      }));
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to load integration logs' });
+    }
+  });
+
+  app.post('/api/admin/integrations/test', authenticate, isAdmin, async (req, res) => {
+    try {
+      const channel = String(req.body?.channel || '').toLowerCase();
+      const to = String(req.body?.to || '').trim();
+      const config = await loadIntegrationsConfig();
+      if (!['slack', 'gmail', 'outlook'].includes(channel)) return res.status(400).json({ error: 'Unsupported integration channel' });
+      let status: 'sent' | 'simulated' | 'failed' = 'simulated';
+      let message = 'Test notification recorded. Configure production credentials to send externally.';
+      if (channel === 'slack') {
+        const webhookUrl = decryptSecret(config.slack?.webhookUrlEncrypted);
+        if (!config.slack?.enabled) return res.status(400).json({ error: 'Slack integration is disabled' });
+        if (webhookUrl) {
+          const response = await fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: `QBR due for Acme Corp in 3 days`, channel: config.slack.defaultChannel || undefined }) });
+          status = response.ok ? 'sent' : 'failed';
+          message = response.ok ? 'Slack test message sent.' : `Slack test failed with ${response.status}.`;
+        }
+      }
+      if (channel === 'gmail' && !config.gmail?.enabled) return res.status(400).json({ error: 'Gmail integration is disabled' });
+      if (channel === 'outlook' && !config.outlook?.enabled) return res.status(400).json({ error: 'Outlook integration is disabled' });
+      if (channel === 'gmail' && config.gmail?.oauthConfigured) { status = 'simulated'; message = `Gmail test queued for ${to || config.gmail.fromEmail || 'configured recipient'}.`; }
+      if (channel === 'outlook' && config.outlook?.oauthConfigured) { status = 'simulated'; message = `Outlook test queued for ${to || config.outlook.fromEmail || 'configured recipient'}.`; }
+      await recordExternalNotificationAttempt({ channel, eventType: 'test_message', status, target: to || config[channel]?.defaultChannel || config[channel]?.fromEmail || 'configured destination', message, createdBy: (req as any).user?.id });
+      res.json({ success: status !== 'failed', status, message });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Failed to send test notification' });
     }
   });
 
@@ -1967,7 +2094,7 @@ async function startServer() {
       const message = String(req.body.message || `${title} for this account.`);
       const severity = (req.body.severity === 'critical' || req.body.severity === 'warning' || req.body.severity === 'info') ? req.body.severity : 'info';
       const result = await dispatchAccountEventNotification({ accountId, eventType, title, message, severity, source: eventType });
-      res.json({ success: true, recipientCount: result.recipients.length, deliveries: result.deliveries });
+      res.json({ success: true, skipped: Boolean((result as any).skipped), recipientCount: result.recipients.length, deliveries: result.deliveries });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Failed to dispatch account notification' });
     }

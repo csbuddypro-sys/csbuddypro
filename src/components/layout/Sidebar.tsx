@@ -28,6 +28,7 @@ import {
   PlugZap,
   Database,
   Trophy,
+  Bell,
   X
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -79,6 +80,7 @@ const adminItems = [
   { icon: Settings, label: 'Branding', path: '/admin/branding' },
   { icon: Bot, label: 'AI Settings', path: '/admin/ai-config' },
   { icon: KeyRound, label: 'Integrations & API', path: '/admin/api-management' },
+  { icon: Bell, label: 'Integrations & Notifications', path: '/admin/integrations' },
   { icon: Trophy, label: 'Gamification Settings', path: '/admin/gamification' },
 ];
 
